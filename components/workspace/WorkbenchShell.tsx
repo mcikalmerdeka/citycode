@@ -12,7 +12,7 @@ import {
 } from "react";
 
 import { Legend } from "@/components/city/Legend";
-import { CompareBar } from "@/components/ui/CompareBar";
+import { CompareBar, useCompareQueries, type CompareQueries } from "@/components/ui/CompareBar";
 import { DemoPlayer } from "@/components/ui/DemoPlayer";
 import { ImportForm } from "@/components/ui/ImportForm";
 import { StatsBar } from "@/components/ui/StatsBar";
@@ -130,16 +130,16 @@ function EmptyWorkbench({ session }: { session: AnalysisSession }) {
 }
 
 function CityViewport({
-  session,
   result,
   city,
+  compare,
   flowActive,
   onOpenGuide,
   guidanceOpen,
 }: {
-  session: AnalysisSession;
   result: AnalyzeResponse;
   city: ReactNode;
+  compare: CompareQueries;
   flowActive: boolean;
   onOpenGuide: () => void;
   guidanceOpen: boolean;
@@ -187,12 +187,7 @@ function CityViewport({
           <DemoPlayer onOpenGuide={onOpenGuide} keysEnabled={!guidanceOpen} />
         ) : (
           <>
-            <CompareBar
-              repoKey={result.repoKey}
-              analysisId={result.analysisId}
-              isGitRepo={result.graph.headSha !== undefined}
-              onCompareResult={session.applyCompareResult}
-            />
+            <CompareBar compare={compare} isGitRepo={result.graph.headSha !== undefined} />
             <div className="dock-chips">
               <button type="button" disabled={targets.largest === null} onClick={() => focusFile(targets.largest)} className="chip focus-ring">Largest file</button>
               <button type="button" disabled={targets.mostImported === null} onClick={() => focusFile(targets.mostImported)} className="chip focus-ring">Most imported</button>
@@ -215,6 +210,7 @@ export function WorkbenchShell({ session, city, onOpenGuide, guidanceOpen = fals
   const closeFiles = useCallback(() => setFilesDrawerOpen(false), []);
   const closeDetails = useCallback(() => setDetailsDrawerOpen(false), []);
   const result = session.result;
+  const compare = useCompareQueries(result, session.applyCompareResult);
 
   const onResizeStart = (event: PointerEvent<HTMLDivElement>): void => {
     event.preventDefault();
@@ -259,9 +255,9 @@ export function WorkbenchShell({ session, city, onOpenGuide, guidanceOpen = fals
       <div className={`workbench-grid ${rightCollapsed ? "right-collapsed" : ""}`} style={gridStyle}>
         <div className="workspace-left"><RepositorySidebar session={session} /></div>
         <CityViewport
-          session={session}
           result={result}
           city={city}
+          compare={compare}
           flowActive={activeFlow}
           onOpenGuide={onOpenGuide}
           guidanceOpen={guidanceOpen}
@@ -284,7 +280,7 @@ export function WorkbenchShell({ session, city, onOpenGuide, guidanceOpen = fals
               onDoubleClick={() => setRightWidth(440)}
               className="workspace-resizer focus-ring"
             />
-            <FileWorkspace key={result.analysisId} result={result} selectedId={selectedId} onReanalyze={session.reanalyze} />
+            <FileWorkspace key={result.analysisId} result={result} selectedId={selectedId} compare={compare} onReanalyze={session.reanalyze} />
           </aside>
         ) : null}
       </div>
@@ -292,7 +288,7 @@ export function WorkbenchShell({ session, city, onOpenGuide, guidanceOpen = fals
         <RepositorySidebar session={session} />
       </Drawer>
       <Drawer open={detailsDrawerOpen} title="File workspace" onClose={closeDetails}>
-        <FileWorkspace result={result} selectedId={selectedId} onReanalyze={session.reanalyze} />
+        <FileWorkspace result={result} selectedId={selectedId} compare={compare} onReanalyze={session.reanalyze} />
       </Drawer>
     </div>
   );

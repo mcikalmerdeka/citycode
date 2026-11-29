@@ -19,6 +19,8 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { FLOW_SPEEDS, flowClock, useFlowStore } from "@/lib/guidance/flowStore";
 import { useCityStore } from "@/lib/store";
 
+import { GuidanceNarration } from "./GuidanceSections";
+
 const ACCENT = "#5B5BD6";
 
 function Icon({ children }: { children: ReactNode }) {
@@ -162,8 +164,6 @@ export function DemoPlayer({
   if (flow === null) return null;
   const step = flow.steps[Math.min(index, flow.steps.length - 1)]!;
   const last = flow.steps.length - 1;
-  const range =
-    step.startLine !== undefined && step.endLine !== undefined ? ` · L${step.startLine}–${step.endLine}` : "";
   const nextSpeed = FLOW_SPEEDS[(FLOW_SPEEDS.indexOf(speed) + 1) % FLOW_SPEEDS.length]!;
 
   return (
@@ -210,11 +210,13 @@ export function DemoPlayer({
             </span>
             <p className="min-w-0 truncate text-[13px] font-semibold text-[var(--ink)]">{step.title}</p>
           </div>
-          <p className="mt-1 truncate font-mono text-[11px] text-[var(--ink-secondary)]" title={step.fileId}>
-            {step.fileId}
-            {range}
-          </p>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ink)]">{step.narration}</p>
+          <GuidanceNarration
+            narration={step.narration}
+            fileId={step.fileId}
+            startLine={step.startLine}
+            endLine={step.endLine}
+            className="guided-player-narration"
+          />
           {step.payload !== undefined && index < last ? (
             <p className="mt-1.5 text-[11px] text-[var(--ink-secondary)]">
               <span className="eyebrow mr-1.5">hands off</span>

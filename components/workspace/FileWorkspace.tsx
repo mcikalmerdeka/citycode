@@ -6,6 +6,8 @@ import type { AnalyzeResponse } from "@/lib/analysis/contracts";
 import { useFlowStore, type FlowStep } from "@/lib/guidance/flowStore";
 import { useCityStore } from "@/lib/store";
 
+import { CompareDetails, type CompareQueries } from "../ui/CompareBar";
+import { GuidanceNarration } from "../ui/GuidanceSections";
 import { InspectPanel } from "../ui/InspectPanel";
 import { SourceViewer } from "../ui/SourceViewer";
 
@@ -16,6 +18,7 @@ interface FileWorkspaceProps {
   selectedId: string | null;
   initialTab?: WorkspaceTab;
   guidedStep?: FlowStep;
+  compare?: CompareQueries;
   onOpenCode?: (fileId: string, startLine: number) => void;
   onReanalyze?: () => void;
 }
@@ -27,6 +30,7 @@ export function FileWorkspace({
   selectedId,
   initialTab = "code",
   guidedStep,
+  compare,
   onOpenCode,
   onReanalyze = noop,
 }: FileWorkspaceProps) {
@@ -35,6 +39,7 @@ export function FileWorkspace({
   const flow = useFlowStore((state) => state.flow);
   const flowIndex = useFlowStore((state) => state.index);
   const showGuidedCode = useFlowStore((state) => state.showCode);
+  const compareMode = useCityStore((state) => state.compareMode);
   const select = useCityStore((state) => state.select);
   const requestFocus = useCityStore((state) => state.requestFocus);
   const storeGuidedStep = flow !== null && showGuidedCode ? flow.steps[Math.min(flowIndex, flow.steps.length - 1)] : undefined;
@@ -81,13 +86,22 @@ export function FileWorkspace({
           </div>
         </div>
       </header>
+      {compareMode !== "static" && compare !== undefined ? (
+        <CompareDetails
+          mode={compareMode}
+          changeQuery={compare.changeQuery}
+          summaryQuery={compare.summaryQuery}
+        />
+      ) : null}
       <div className="file-workspace-content">
         {activeGuidedStep !== undefined ? (
           <div className="guided-source-workspace">
-            <div className="guided-narration">
-              <span className="eyebrow">AI-generated explanation</span>
-              <p>{activeGuidedStep.narration}</p>
-            </div>
+            <GuidanceNarration
+              narration={activeGuidedStep.narration}
+              fileId={activeGuidedStep.fileId}
+              startLine={activeGuidedStep.startLine}
+              endLine={activeGuidedStep.endLine}
+            />
             <SourceViewer
               key={`${activeGuidedStep.fileId}:${activeGuidedStep.startLine ?? 0}`}
               mode="guided"

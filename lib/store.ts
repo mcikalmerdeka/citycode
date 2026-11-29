@@ -37,6 +37,7 @@ import type { DayPhase, Weather } from "./city/theme";
 
 /** Which graph the scene renders. Phase 2 only ever shows "static". */
 export type CompareMode = "static" | "prev" | "workdir";
+export type ConnectionMode = "selected" | "all" | "off";
 
 /** A request for the camera to fly to a building; nonce forces re-fire. */
 export interface FocusRequest {
@@ -58,6 +59,8 @@ interface CityState {
   selectedId: string | null;
   /** Compare view selector — "static" until Phase 4/5. */
   compareMode: CompareMode;
+  /** Dependency routes for the selection, every edge, or none. */
+  connectionMode: ConnectionMode;
   /** Whether district (folder) labels float over the blocks. */
   showLabels: boolean;
   /** Building under the pointer, or null. Never drives hue — glow only. */
@@ -76,6 +79,7 @@ interface CityState {
   resetViewRequest: number;
   select: (id: string | null) => void;
   setCompareMode: (mode: CompareMode) => void;
+  setConnectionMode: (mode: ConnectionMode) => void;
   toggleLabels: () => void;
   setHovered: (id: string | null) => void;
   requestFocus: (fileId: string) => void;
@@ -89,6 +93,7 @@ interface CityState {
 export const useCityStore = create<CityState>((set, get) => ({
   selectedId: null,
   compareMode: "static",
+  connectionMode: "selected",
   showLabels: false,
   hoveredId: null,
   focusRequest: null,
@@ -99,6 +104,7 @@ export const useCityStore = create<CityState>((set, get) => ({
   resetViewRequest: 0,
   select: (id) => set({ selectedId: id }),
   setCompareMode: (compareMode) => set({ compareMode }),
+  setConnectionMode: (connectionMode) => set({ connectionMode }),
   toggleLabels: () => set((state) => ({ showLabels: !state.showLabels })),
   setHovered: (id) => {
     // Hover fires per pointer-enter; skip no-op sets so subscribers (and any

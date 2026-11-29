@@ -13,6 +13,7 @@ describe("store sim fields", () => {
       timeOfDay: "noon",
       weather: "clear",
       simEnabled: true,
+      connectionMode: "selected",
       resetViewRequest: 0,
     });
   });
@@ -50,5 +51,15 @@ describe("store sim fields", () => {
     useCityStore.getState().requestResetView();
     useCityStore.getState().requestResetView();
     expect(useCityStore.getState().resetViewRequest).toBe(2);
+  });
+
+  it("defaults connection routes to selected and transitions through all/off", () => {
+    expect(useCityStore.getState().connectionMode).toBe("selected");
+    useCityStore.getState().setConnectionMode("all");
+    expect(useCityStore.getState().connectionMode).toBe("all");
+    useCityStore.getState().setConnectionMode("off");
+    expect(useCityStore.getState().connectionMode).toBe("off");
+    useCityStore.getState().setConnectionMode("selected");
+    expect(useCityStore.getState().connectionMode).toBe("selected");
   });
 });

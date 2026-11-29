@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 import { GuidanceModal } from "@/components/ui/GuidanceModal";
 import { useAnalysisSession } from "@/components/ui/useAnalysisSession";
@@ -17,6 +17,7 @@ export default function Home() {
   const session = useAnalysisSession();
   const compareMode = useCityStore((state) => state.compareMode);
   const [guidanceOpen, setGuidanceOpen] = useState(false);
+  const closeGuidance = useCallback(() => setGuidanceOpen(false), []);
   const { result } = session;
 
   return (
@@ -39,7 +40,7 @@ export default function Home() {
           repoKey={result.repoKey}
           analysisId={result.analysisId}
           open={guidanceOpen}
-          onClose={() => setGuidanceOpen(false)}
+          onClose={closeGuidance}
         />
       ) : null}
     </>

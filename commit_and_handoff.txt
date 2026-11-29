@@ -1,0 +1,96 @@
+Commit message
+feat: begin CityCode workbench revamp with revision-safe analysis
+
+Start the cohesive workbench upgrade by making analysis state explicit,
+revision-scoped, and safe against stale data across the analyzer, caches,
+snapshots, source access, and LLM routes.
+
+- Add shared client-safe analysis and source DTOs with structural guards
+- Add deterministic analysisId and changeId revisions, plus snapshot v3
+- Scope explanations, summaries, guides, workflows, and diffs to the
+  current analysis and exact compare identity
+- Revalidate the current revision after LLM calls and reject stale writes
+- Expose bounded, graph-approved source ranges and literal source search
+- Report explicit full/skim provenance, real file counts, and cancellation
+- Fix LOC fallback recovery and remove shape-based skim inference
+- Derive workdir identity from status, tracked patch content, and untracked
+  file bytes so repeated edits invalidate summaries correctly
+- Add the approved revamp specification and executable implementation plans
+
+Checkpoint covers Workbench Tasks 1-5.
+Verified: 454 tests passing across 39 files; ESLint and TypeScript clean.
+Handoff prompt for the new session
+Continue the approved CityCode app revamp implementation in:
+E:\Personal Projects\CityCode
+Branch: feat/app-revamp
+
+Use superpowers:executing-plans and execute inline. Do not brainstorm again;
+the specification and written plans are approved. Start by loading the
+required Superpowers skills, then read:
+
+- AGENTS.md
+- docs/superpowers/specs/2026-11-24-citycode-cohesive-workbench-design.md
+- docs/superpowers/plans/2026-11-24-citycode-workbench-analysis.md
+- docs/superpowers/plans/2026-11-24-citycode-diorama-upgrade.md
+- .superpowers/sdd/2026-11-24-citycode-workbench-analysis/progress.md
+- .superpowers/sdd/2026-11-24-citycode-diorama-upgrade/progress.md
+
+The previous session completed Workbench Tasks 1-5. Do not redo them.
+The last verified checkpoint was:
+- 454/454 tests passing across 39 files
+- ESLint clean
+- TypeScript clean
+- Production build not yet rerun after these changes
+
+Resume at Workbench Task 6. Run task-start for Task 6, read its brief, then
+continue continuously through Tasks 6-11. After the workbench plan is complete,
+execute all six tasks in the diorama plan. Record each task in its ledger,
+including rulings and verification evidence.
+
+Immediate Task 6 scope:
+- Create lib/analysis/requestGate.ts
+- Create components/ui/useAnalysisSession.ts
+- Create components/workspace/AnalysisTracker.tsx
+- Create tests/requestGate.test.ts
+- Modify lib/analysis/contracts.ts, components/ui/ImportForm.tsx, and
+  components/ui/ProgressStage.tsx
+- Implement request sequencing, AbortController lifecycle, cancel/reanalyze,
+  progress history, and applyCompareResult
+- Fresh import resets repository context; compare application preserves it
+- Only the latest non-cancelled request may apply a result
+
+Important current state:
+- Tasks 1-5 established shared contracts, revision-safe analysisId/changeId,
+  snapshot v3, secure source ranges/search, truthful skim/progress/cancellation,
+  and content-derived workdir identities.
+- The page still uses the old floating shell and compare currently reuses the
+  fresh-import success path. Tasks 7 and 9 intentionally replace that behavior.
+- CompareBar already sends analysisId/changeId; LLM routes reject stale revisions.
+- Source copy is normalized to LF because the approved DTO has no per-line EOL
+  field. BOM, tabs, Unicode, and long-line content remain exact.
+- Read all ledger Ruling lines before changing shared interfaces.
+
+Owner constraints:
+- The owner runs and visually tests the app. Do not use Playwright, browser
+  agents, or automated browser testing.
+- Browser-observation plan steps are deferred to the owner. Record that ruling
+  and provide a concise manual verification checklist instead.
+- The owner owns merges. Do not commit or push unless the owner explicitly
+  approves the specific checkpoint.
+- Preserve the owner’s .gitignore change, deleted legacy PRD/tech-stack files,
+  docs/legacy, docs/superpowers, and all .env files.
+- No new runtime dependencies.
+- Strict TDD: write the failing test, watch it fail, implement, then verify.
+- No as any, @ts-ignore, @ts-expect-error, empty catches, or deleted failing tests.
+- Use PowerShell-compatible commands.
+
+Focus gates for Task 6:
+pnpm exec vitest run tests/requestGate.test.ts tests/analysisTracker.test.ts
+pnpm exec vitest run tests/analysisContracts.test.ts tests/progress.test.ts
+pnpm lint
+pnpm exec tsc --noEmit --incremental false
+
+Run the complete suite before recording each task complete. Run pnpm build after
+Task 6 and at final integration. Continue through all remaining tasks without
+routine check-ins; stop only for a blocked plan, security-sensitive action,
+destructive operation, or a git checkpoint requiring owner approval.

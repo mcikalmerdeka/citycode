@@ -1,9 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Drawer } from "../components/workspace/Drawer";
+import {
+  compareAnalysisQueryKey,
+  compareCachePolicy,
+  compareSummaryQueryKey,
+  CompareDetails,
+  fetchSummary,
+} from "../components/ui/CompareBar";
 import { FileWorkspace } from "../components/workspace/FileWorkspace";
 import { WorkbenchShell } from "../components/workspace/WorkbenchShell";
 import { compareStatusColor } from "../components/ui/FileTree";
@@ -11,7 +18,9 @@ import { StatsBar } from "../components/ui/StatsBar";
 import type { AnalysisSession } from "../components/ui/useAnalysisSession";
 import { COMPARE_ACCENTS } from "../lib/city/theme";
 import type { NodeStatus } from "../lib/diff/apply";
-import { makeAnalysisResponse } from "./helpers/analysis";
+import { makeAnalysisResponse, makeCompareAnalysisResponse } from "./helpers/analysis";
+
+afterEach(() => vi.unstubAllGlobals());
 
 const noop = () => {};
 const asyncNoop = async () => false;
@@ -167,5 +176,57 @@ describe("workbench accessibility and shared visual contracts", () => {
       expect(html).toContain(label);
     }
     expect(html.match(/class="stat-item"/g)).toHaveLength(4);
+  });
+});
+
+describe("compare revision and refresh contracts", () => {
+  const identity = { repoKey: "local:E:/fixture", analysisId: "a".repeat(64), mode: "workdir" as const };
+
+  it("separates analysis and change identities in query keys", () => {
+    expect(compareAnalysisQueryKey(identity)).not.toEqual(
+      compareAnalysisQueryKey({ ...identity, analysisId: "b".repeat(64) }),
+    );
+    expect(compareSummaryQueryKey(identity, "c".repeat(64))).not.toEqual(
+      compareSummaryQueryKey(identity, "d".repeat(64)),
+    );
+    expect(compareSummaryQueryKey(identity, "c".repeat(64))).toContain("c".repeat(64));
+  });
+
+  it("keeps immutable previous-compare data but refetches workdir on entry", () => {
+    expect(compareCachePolicy("prev")).toEqual({ staleTime: Number.POSITIVE_INFINITY, refetchOnMount: false });
+    expect(compareCachePolicy("workdir")).toEqual({ staleTime: 0, refetchOnMount: "always" });
+  });
+
+  it("posts the analysis and change identities for summaries", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ summary: "Checked", cached: false }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchSummary({ ...identity, changeId: "c".repeat(64) }, "workdir")).resolves.toEqual({
+      summary: "Checked",
+      cached: false,
+    });
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      repoKey: identity.repoKey,
+      analysisId: identity.analysisId,
+      changeId: "c".repeat(64),
+      mode: "workdir",
+    });
+  });
+
+  it("keeps direct change counts and source context usable when summary generation fails", () => {
+    const data = makeCompareAnalysisResponse();
+    if (data.changeSet === undefined) throw new Error("expected compare fixture");
+    data.changeSet.counts = { modified: 2, added: 1, deleted: 3, renamed: 0, untracked: 4 };
+    const html = renderToStaticMarkup(createElement(CompareDetails, {
+      mode: "workdir",
+      changeQuery: { isPending: false, isError: false, error: null, data },
+      summaryQuery: { isPending: false, isError: true, error: new Error("LLM offline") },
+    }));
+
+    for (const text of ["2 modified", "1 added", "3 deleted", "4 untracked", "LLM offline"]) {
+      expect(html).toContain(text);
+    }
+    expect(html).toContain("HEAD vs. working directory");
   });
 });

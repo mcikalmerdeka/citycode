@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, type MouseEvent, type ReactNode, type RefObject } from "react";
 
 const FOCUSABLE = [
   "a[href]",
@@ -11,22 +11,17 @@ const FOCUSABLE = [
   "[tabindex]:not([tabindex='-1'])",
 ].join(",");
 
-interface DrawerProps {
-  open: boolean;
-  title: string;
-  onClose: () => void;
-  children?: ReactNode;
-}
-
-export function Drawer({ open, title, onClose, children }: DrawerProps) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const titleId = useId();
-
+/** Shared modal policy: initial focus, Tab containment, topmost Escape, and trigger restoration. */
+export function useDialogFocus(
+  open: boolean,
+  onClose: () => void,
+  dialogRef: RefObject<HTMLElement | null>,
+): void {
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const frame = requestAnimationFrame(() => {
-      dialogRef.current?.querySelector<HTMLElement>("[data-drawer-heading]")?.focus();
+      dialogRef.current?.querySelector<HTMLElement>("[data-dialog-heading]")?.focus();
     });
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
@@ -57,12 +52,24 @@ export function Drawer({ open, title, onClose, children }: DrawerProps) {
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener("keydown", onKeyDown, true);
-      previous?.focus();
+      if (previous?.isConnected) previous.focus();
     };
-  }, [onClose, open]);
+  }, [dialogRef, onClose, open]);
+}
+
+interface DrawerProps {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children?: ReactNode;
+}
+
+export function Drawer({ open, title, onClose, children }: DrawerProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useDialogFocus(open, onClose, dialogRef);
 
   if (!open) return null;
-
   const closeFromBackdrop = (event: MouseEvent<HTMLDivElement>): void => {
     if (event.target === event.currentTarget) onClose();
   };
@@ -77,10 +84,8 @@ export function Drawer({ open, title, onClose, children }: DrawerProps) {
         className="workbench-drawer"
       >
         <header className="drawer-header">
-          <h2 id={titleId} tabIndex={-1} data-drawer-heading className="drawer-title">{title}</h2>
-          <button type="button" onClick={onClose} aria-label={`Close ${title}`} className="ghost-button focus-ring">
-            Close
-          </button>
+          <h2 id={titleId} tabIndex={-1} data-dialog-heading className="drawer-title">{title}</h2>
+          <button type="button" onClick={onClose} aria-label={`Close ${title}`} className="ghost-button focus-ring">Close</button>
         </header>
         <div className="drawer-content">{children}</div>
       </div>

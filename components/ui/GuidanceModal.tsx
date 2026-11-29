@@ -29,6 +29,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useDialogFocus } from "@/components/workspace/Drawer";
 import { useFlowStore } from "@/lib/guidance/flowStore";
 import {
   isRepoGuide,
@@ -187,15 +188,8 @@ export function GuidanceModal({
     onClose();
   }, [onClose]);
 
-  // Esc closes; the listener exists only while the modal is open.
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") close();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, close]);
+  const dialogRef = useRef<HTMLElement>(null);
+  useDialogFocus(open, close, dialogRef);
 
   const showFile = useCallback(
     (fileId: string) => {
@@ -330,6 +324,7 @@ export function GuidanceModal({
       onClick={close}
     >
       <section
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="How to navigate this repo"
@@ -337,7 +332,7 @@ export function GuidanceModal({
         onClick={(event) => event.stopPropagation()}
       >
         <header className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-5 py-3">
-          <h2 className="eyebrow flex items-center gap-2">
+          <h2 tabIndex={-1} data-dialog-heading className="eyebrow flex items-center gap-2 outline-none">
             How to navigate this repo
             {sessionModel !== undefined ? (
               <button

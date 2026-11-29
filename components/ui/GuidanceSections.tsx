@@ -25,6 +25,29 @@ export function SectionTitle({ children, hint }: { children: string; hint?: stri
   );
 }
 
+export function GuidanceNarration({
+  narration,
+  fileId,
+  startLine,
+  endLine,
+  className = "guided-narration",
+}: {
+  narration: string;
+  fileId: string;
+  startLine?: number;
+  endLine?: number;
+  className?: string;
+}) {
+  const range = startLine !== undefined && endLine !== undefined ? ` · L${startLine}–${endLine}` : "";
+  return (
+    <div className={className}>
+      <span className="eyebrow">AI-generated explanation</span>
+      <p>{narration}</p>
+      <p className="checked-source-range">Graph-checked file/range: <span className="font-mono">{fileId}{range}</span></p>
+    </div>
+  );
+}
+
 /**
  * The model-selection layer shown before a guide is generated: one card per
  * registry model. Fully controlled — `selected` (the last pick, defaulting
