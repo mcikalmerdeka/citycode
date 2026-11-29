@@ -103,14 +103,25 @@ export function InspectPanel({
   graph,
   repoKey,
   analysisId,
+  fileId,
+  onOpenCode,
 }: {
   graph: CodeGraph | null;
   repoKey: string | null;
   analysisId: string | null;
+  fileId?: string | null;
+  onOpenCode?: (fileId: string, startLine: number) => void;
 }) {
-  const selectedId = useCityStore((state) => state.selectedId);
+  const storeSelectedId = useCityStore((state) => state.selectedId);
+  const selectedId = fileId === undefined ? storeSelectedId : fileId;
   const select = useCityStore((state) => state.select);
   const requestFocus = useCityStore((state) => state.requestFocus);
+
+  const openFile = (id: string, startLine = 1): void => {
+    select(id);
+    requestFocus(id);
+    onOpenCode?.(id, startLine);
+  };
 
   const selection = useMemo<Selection | null>(() => {
     if (graph === null || selectedId === null) return null;
@@ -208,16 +219,21 @@ export function InspectPanel({
           </h3>
           <ul className="mt-1.5 space-y-1.5">
             {selection.functions.map((fn) => (
-              <li
-                key={`${fn.name}:${fn.startLine}`}
-                className="flex items-baseline justify-between gap-3"
-              >
-                <span className="min-w-0 truncate font-mono text-xs text-[var(--ink)]">
-                  {fn.name}
-                </span>
-                <span className="shrink-0 font-mono text-[10px] text-[var(--ink-secondary)]">
-                  L{fn.startLine}–{fn.endLine}
-                </span>
+              <li key={`${fn.name}:${fn.startLine}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedId !== null) openFile(selectedId, fn.startLine);
+                  }}
+                  className="focus-ring flex w-full items-baseline justify-between gap-3 rounded-md px-1.5 py-1 text-left hover:bg-[var(--paper)]"
+                >
+                  <span className="min-w-0 truncate font-mono text-xs text-[var(--ink)]">
+                    {fn.name}
+                  </span>
+                  <span className="shrink-0 font-mono text-[10px] text-[var(--ink-secondary)]">
+                    L{fn.startLine}–{fn.endLine}
+                  </span>
+                </button>
               </li>
             ))}
           </ul>
@@ -231,12 +247,12 @@ export function InspectPanel({
       <FileLinkList
         title="Imported by"
         files={selection.importers}
-        onSelect={select}
+        onSelect={openFile}
       />
       <FileLinkList
         title="Imports"
         files={selection.importees}
-        onSelect={select}
+        onSelect={openFile}
       />
     </div>
   );

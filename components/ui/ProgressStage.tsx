@@ -69,21 +69,28 @@ function stagePlan(request: AnalyzeRequest, history: readonly PipelineStage[]): 
   return plan;
 }
 
-export function ProgressStage({ stage }: { stage: PipelineStage | null }) {
-  if (stage === null) return null;
+export function ProgressStage({ row }: { row: PipelineRow }) {
+  const marker = row.status === "complete" ? "✓" : row.status === "active" ? "●" : "○";
   return (
-    <div className="flex items-center gap-1.5" aria-live="polite">
+    <div className="flex items-start gap-2" data-status={row.status}>
       <span
         aria-hidden="true"
-        className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--ink-secondary)]"
-      />
-      <p className="eyebrow">
-        {STAGE_LABELS[stage.stage]}
-        {stage.detail ? <span className="opacity-70"> — {stage.detail}</span> : null}
-        {stage.processed !== undefined && stage.total !== undefined ? (
-          <span className="opacity-70"> — {stage.processed}/{stage.total} files</span>
-        ) : null}
-      </p>
+        className={`mt-1 w-3 text-center text-[10px] ${row.status === "active" ? "animate-pulse text-[var(--accent)]" : "text-[var(--ink-secondary)]"}`}
+      >
+        {marker}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className={`text-xs ${row.status === "upcoming" ? "text-[var(--ink-secondary)] opacity-60" : "text-[var(--ink)]"}`}>
+          {row.label}
+          <span className="sr-only"> — {row.status}</span>
+        </p>
+        <p className="mt-0.5 text-[10px] text-[var(--ink-secondary)]">
+          {row.detail ? <span>{row.detail} · </span> : null}
+          {row.processed !== undefined && row.total !== undefined ? (
+            <span>{row.processed}/{row.total} files{row.percent !== undefined ? ` · ${row.percent}%` : ""}</span>
+          ) : null}
+        </p>
+      </div>
     </div>
   );
 }

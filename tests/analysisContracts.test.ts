@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   fetchAnalyzeJson,
+  fetchAnalyzeStream,
   isAnalyzeResponse,
   isRevisionId,
   type AnalyzeResponse,
@@ -92,5 +93,45 @@ describe("fetchAnalyzeJson", () => {
     await expect(fetchAnalyzeJson({ source: "local", path: "E:/fixture" })).rejects.toThrow(
       "expected shape",
     );
+  });
+});
+
+describe("fetchAnalyzeStream", () => {
+  it("emits checked progress and returns the checked terminal result", async () => {
+    const response = makeAnalysisResponse();
+    const stream = [
+      JSON.stringify({ type: "progress", stage: "walking", detail: "2 files" }),
+      JSON.stringify({ type: "result", result: response }),
+      "",
+    ].join("\n");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(stream, {
+      status: 200,
+      headers: { "Content-Type": "application/x-ndjson; charset=utf-8" },
+    })));
+    const events: unknown[] = [];
+
+    await expect(fetchAnalyzeStream(
+      { source: "local", path: "E:/fixture" },
+      undefined,
+      (event) => events.push(event),
+    )).resolves.toEqual(response);
+    expect(events).toEqual([{ type: "progress", stage: "walking", detail: "2 files" }]);
+  });
+
+  it("distinguishes a server cancellation from a terminal failure", async () => {
+    const stream = `${JSON.stringify({
+      type: "error",
+      error: "CityCode: analysis cancelled",
+      cancelled: true,
+    })}\n`;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(stream, {
+      status: 200,
+      headers: { "Content-Type": "application/x-ndjson" },
+    })));
+
+    await expect(fetchAnalyzeStream({ source: "local", path: "E:/fixture" })).rejects.toMatchObject({
+      name: "AbortError",
+      message: "CityCode: analysis cancelled",
+    });
   });
 });

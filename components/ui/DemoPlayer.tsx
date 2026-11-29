@@ -19,8 +19,6 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { FLOW_SPEEDS, flowClock, useFlowStore } from "@/lib/guidance/flowStore";
 import { useCityStore } from "@/lib/store";
 
-import { CodePeek } from "./CodePeek";
-
 const ACCENT = "#5B5BD6";
 
 function Icon({ children }: { children: ReactNode }) {
@@ -166,17 +164,10 @@ export function DemoPlayer({
   const last = flow.steps.length - 1;
   const range =
     step.startLine !== undefined && step.endLine !== undefined ? ` · L${step.startLine}–${step.endLine}` : "";
-  const hasCode = flow.kind === "flow" && step.excerpt !== undefined;
   const nextSpeed = FLOW_SPEEDS[(FLOW_SPEEDS.indexOf(speed) + 1) % FLOW_SPEEDS.length]!;
 
   return (
     <>
-      {hasCode && showCode ? (
-        <div className="pointer-events-auto absolute right-3.5 top-16 z-30 flex max-h-[calc(100%-19rem)] w-[min(30rem,40%)] flex-col">
-          <CodePeek step={step} />
-        </div>
-      ) : null}
-
       <section
         aria-label="Guided demo player"
         className="panel absolute bottom-4 left-1/2 z-30 w-[min(40rem,calc(100%-2rem))] -translate-x-1/2 overflow-hidden"

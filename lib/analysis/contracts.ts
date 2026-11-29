@@ -1,6 +1,13 @@
 import type { CityLayout } from "../city/layout";
 import type { ChangeSet } from "../diff/apply";
 import type { CodeGraph, FileLanguage } from "../types";
+import {
+  NDJSON_ACCEPT,
+  isNdjsonContentType,
+  parseNdjsonLine,
+  readNdjsonLines,
+  type ProgressLine,
+} from "../progress";
 
 /** Client-safe HTTP contracts. This module must never import server-only code. */
 export type AnalysisMode = "static" | "prev" | "workdir";
@@ -314,6 +321,57 @@ export async function fetchAnalyzeJson(request: AnalyzeRequest, signal?: AbortSi
     body: JSON.stringify(request),
     signal,
   });
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (isRecord(body) && isString(body.error)) throw new Error(body.error);
+    throw new Error(`Analysis failed (${response.status})`);
+  }
+  if (!isAnalyzeResponse(body)) {
+    throw new Error("CityCode: the response did not match the expected shape");
+  }
+  return body;
+}
+
+function cancellationError(message: string): Error {
+  const error = new Error(message);
+  error.name = "AbortError";
+  return error;
+}
+
+/** Stream one checked analysis while retaining plain-JSON compatibility. */
+export async function fetchAnalyzeStream(
+  request: AnalyzeRequest,
+  signal?: AbortSignal,
+  onProgress?: (event: ProgressLine) => void,
+): Promise<AnalyzeResponse> {
+  const response = await fetch("/api/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: NDJSON_ACCEPT },
+    body: JSON.stringify(request),
+    signal,
+  });
+
+  if (response.ok && response.body !== null && isNdjsonContentType(response.headers.get("Content-Type"))) {
+    let result: AnalyzeResponse | null = null;
+    let resultError: string | null = null;
+    for await (const line of readNdjsonLines(response.body)) {
+      const event = parseNdjsonLine(line);
+      if (event === null) continue;
+      if (event.type === "progress") {
+        onProgress?.(event);
+      } else if (event.type === "error") {
+        if (event.cancelled === true) throw cancellationError(event.error);
+        throw new Error(event.error);
+      } else if (isAnalyzeResponse(event.result)) {
+        result = event.result;
+      } else {
+        resultError = "CityCode: the response did not match the expected shape";
+      }
+    }
+    if (result !== null) return result;
+    throw new Error(resultError ?? "Analysis failed — the response stream ended without a result");
+  }
+
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     if (isRecord(body) && isString(body.error)) throw new Error(body.error);
