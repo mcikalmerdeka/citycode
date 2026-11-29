@@ -56,7 +56,8 @@ other/
 fixes/
 
 # Obra Superpowers
-docs/superpowers/
+# docs/superpowers/
+docs/legacy/
 
 # pnpm lockfile SHOULD be committed - do not ignore it
 

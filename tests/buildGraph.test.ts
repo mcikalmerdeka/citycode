@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import path from "node:path";
-import { buildGraph, isSkimResult } from "../lib/parser/buildGraph";
+import { buildGraph, SkimRequiredError } from "../lib/parser/buildGraph";
 import { cleanup, makeTempDir, writeFiles } from "./helpers/fixtures";
 
 const dirs: string[] = [];
@@ -155,8 +155,9 @@ describe("buildGraph — skim mode (Phase 7 large-repo guard)", () => {
       { path: "app.ts", contents: 'import { helper } from "./lib/util";\nexport function run(): number { return helper(); }\n' },
     ]);
 
-    const { graph, warnings } = await buildGraph(root, "local", { skim: true });
+    const { graph, warnings, skim } = await buildGraph(root, "local", { skim: true });
 
+    expect(skim).toBe(true);
     expect(warnings).toEqual([
       {
         path: "(repo)",
@@ -174,7 +175,6 @@ describe("buildGraph — skim mode (Phase 7 large-repo guard)", () => {
       expect(file.loc).toBeGreaterThan(0);
     }
     expect(graph.edges).toEqual([]);
-    expect(isSkimResult(graph)).toBe(true);
   });
 
   it("skim builds stay byte-identical across runs (determinism contract)", async () => {
@@ -209,28 +209,72 @@ describe("buildGraph — skim mode (Phase 7 large-repo guard)", () => {
       { path: "small.ts", contents: "export const s = 1;\n" },
     ]);
 
+    await expect(buildGraph(root, "local", { maxTotalLoc: 10 })).rejects.toBeInstanceOf(SkimRequiredError);
     await expect(buildGraph(root, "local", { maxTotalLoc: 10 })).rejects.toThrow(/lines of code/);
     await expect(buildGraph(root, "local", { maxTotalLoc: 10 })).rejects.toThrow(/skim mode/);
   });
 
-  it("signals the walk and parse milestones through onProgress without touching output", async () => {
+  it("signals walk, per-file, and parse milestones without touching output", async () => {
     const root = makeTempDir("citycode-bg-prog-");
     dirs.push(root);
     writeFiles(root, [{ path: "a.ts", contents: "export const a = 1;\n" }]);
 
-    const events: Array<{ stage: string; files?: number }> = [];
+    const events: Array<{ stage: string; files?: number; processed?: number; total?: number }> = [];
     const { graph } = await buildGraph(root, "local", {
       onProgress: (event) => {
         if (event.stage === "walked") events.push({ stage: "walked", files: event.files });
-        else events.push({ stage: event.stage });
+        else if (event.stage === "file") {
+          events.push({ stage: "file", processed: event.processed, total: event.total });
+        } else events.push({ stage: event.stage });
       },
     });
 
     expect(events).toEqual([
       { stage: "walked", files: 1 },
+      { stage: "file", processed: 1, total: 1 },
       { stage: "parsed" },
     ]);
     expect(graph.files).toHaveLength(1);
+  });
+
+  it("honors cancellation between parser units", async () => {
+    const root = makeTempDir("citycode-bg-abort-");
+    dirs.push(root);
+    writeFiles(root, [{ path: "a.ts", contents: "export const a = 1;\n" }]);
+    const controller = new AbortController();
+
+    await expect(
+      buildGraph(root, "local", {
+        signal: controller.signal,
+        onProgress: (event) => {
+          if (event.stage === "walked") controller.abort();
+        },
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("explicit skim recovers above the full-parse LOC ceiling", async () => {
+    const root = makeTempDir("citycode-bg-skimloc-");
+    dirs.push(root);
+    writeFiles(root, [{ path: "big.ts", contents: Array.from({ length: 20 }, () => "const n = 1;").join("\n") }]);
+
+    const result = await buildGraph(root, "local", { skim: true, maxTotalLoc: 10 });
+    expect(result.skim).toBe(true);
+    expect(result.graph.files[0].loc).toBe(20);
+  });
+
+  it("constant-only TypeScript and assignment-only Python retain full provenance", async () => {
+    const root = makeTempDir("citycode-bg-fullprovenance-");
+    dirs.push(root);
+    writeFiles(root, [
+      { path: "constants.ts", contents: "export const answer = 42;\n" },
+      { path: "values.py", contents: "answer = 42\n" },
+    ]);
+
+    const result = await buildGraph(root);
+    expect(result.skim).toBe(false);
+    expect(result.graph.edges).toEqual([]);
+    expect(result.graph.files.every((file) => file.functions.length === 0)).toBe(true);
   });
 });
 

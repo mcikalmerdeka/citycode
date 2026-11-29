@@ -52,6 +52,6 @@ export function snapshotFilePath(repoKey: string, headSha?: string): string {
  * re-toggles and reloads of the same commit pair), mode "workdir" slots by
  * the workdirHash (stable while the uncommitted state is unchanged).
  */
-export function compareSummarySlot(mode: "prev" | "workdir", stateId: string | undefined): string {
-  return `${mode}:${stateId ?? "none"}`;
+export function compareSummarySlot(mode: "prev" | "workdir", changeId: string): string {
+  return `${mode}:${changeId}`;
 }

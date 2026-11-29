@@ -28,7 +28,8 @@ import { useCallback, useMemo, useState } from "react";
 import { Legend } from "@/components/city/Legend";
 import { CompareBar } from "@/components/ui/CompareBar";
 import { FileTree } from "@/components/ui/FileTree";
-import { ImportForm, type AnalyzeResponse } from "@/components/ui/ImportForm";
+import { ImportForm } from "@/components/ui/ImportForm";
+import type { AnalyzeResponse } from "@/lib/analysis/contracts";
 import { InspectPanel } from "@/components/ui/InspectPanel";
 import { DemoPlayer } from "@/components/ui/DemoPlayer";
 import { GuidanceModal } from "@/components/ui/GuidanceModal";
@@ -201,6 +202,7 @@ export default function Home() {
         <main className="absolute inset-0">
           {hasResult ? (
             <CityScene
+              key={result.analysisId}
               layout={result.layout}
               changeSet={compareMode === "static" ? null : (result.changeSet ?? null)}
             />
@@ -298,7 +300,7 @@ export default function Home() {
         {hasResult && selectedId !== null && !flowActive && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
             <div className="panel pointer-events-auto max-h-[60vh] w-80 overflow-y-auto">
-              <InspectPanel graph={result.graph} repoKey={result.repoKey} />
+              <InspectPanel graph={result.graph} repoKey={result.repoKey} analysisId={result.analysisId} />
             </div>
           </div>
         )}
@@ -313,6 +315,7 @@ export default function Home() {
           <nav aria-label="Compare and quick actions" className="dock">
             <CompareBar
               repoKey={result.repoKey}
+              analysisId={result.analysisId}
               isGitRepo={result.graph.headSha !== undefined}
               onCompareResult={handleCompareResult}
             />
@@ -344,8 +347,9 @@ export default function Home() {
         /* key: a new repo remounts the modal, so its session state
          * (picked model, generated guide) never leaks across repos. */
         <GuidanceModal
-          key={result.repoKey}
+          key={result.analysisId}
           repoKey={result.repoKey}
+          analysisId={result.analysisId}
           open={guidanceOpen}
           onClose={() => setGuidanceOpen(false)}
         />

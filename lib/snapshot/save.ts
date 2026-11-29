@@ -80,11 +80,11 @@ export function updateSnapshot(
   headSha: string | undefined,
   update: (snapshot: Snapshot) => void,
   loaded?: Snapshot,
+  analysisId?: string,
 ): void {
-  // `loaded` lets callers reuse a snapshot they just read (explain/summarize
-  // read it to check for persisted summaries before calling the LLM).
   const snapshot = loaded ?? loadSnapshot(repoKey, headSha);
   if (snapshot === undefined) return;
+  if (analysisId !== undefined && snapshot.analysisId !== analysisId) return;
   update(snapshot);
   saveSnapshot(snapshot, repoKey, headSha);
 }

@@ -1,22 +1,9 @@
 "use client";
 
-/**
- * CompareBar — the Phase 4/5 UI: the mode switch glued to the app's top
- * center plus the one-compare change summary panel.
- *
- * Zero layout shift lives here by construction: switching to a compare mode
- * POSTs /api/analyze with the CURRENT repoKey and that mode, which the
- * server answers from the stored analysis — the identical layout JSON the
- * static view already rendered. Nothing here re-runs the import form.
- *
- * Non-git static views (no HEAD sha in the graph) keep both compare buttons
- * disabled with the reason on hover — the static city still renders fine.
- */
-
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import type { AnalyzeResponse } from "./ImportForm";
+import { fetchAnalyzeJson, isRecord, type AnalyzeResponse } from "@/lib/analysis/contracts";
 import type { ChangeSet } from "@/lib/diff/apply";
 import { useCityStore, type CompareMode } from "@/lib/store";
 
@@ -28,80 +15,73 @@ const MODES: Array<[CompareMode, string, string]> = [
   ["workdir", "About to commit", "HEAD vs. working directory — staged, unstaged and untracked"],
 ];
 
+interface SummaryResponse {
+  summary: string;
+  cached: boolean;
+}
+
 async function fetchSummary(
-  repoKey: string,
+  identity: { repoKey: string; analysisId: string; changeId: string },
   mode: ActiveCompareMode,
-): Promise<{ summary: string; cached: boolean }> {
+  signal?: AbortSignal,
+): Promise<SummaryResponse> {
   const response = await fetch("/api/summarize", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ repoKey, mode }),
+    body: JSON.stringify({ ...identity, mode }),
+    signal,
   });
   const body: unknown = await response.json().catch(() => null);
   if (
-    response.ok &&
-    typeof body === "object" &&
-    body !== null &&
-    typeof (body as { summary?: unknown }).summary === "string"
+    response.ok && isRecord(body) &&
+    typeof body.summary === "string" && typeof body.cached === "boolean"
   ) {
-    return body as { summary: string; cached: boolean };
+    return { summary: body.summary, cached: body.cached };
   }
-  if (typeof body === "object" && body !== null && typeof (body as { error?: unknown }).error === "string") {
-    throw new Error((body as { error: string }).error);
-  }
+  if (isRecord(body) && typeof body.error === "string") throw new Error(body.error);
   throw new Error(`Change summary failed (${response.status})`);
 }
 
 export function CompareBar({
   repoKey,
+  analysisId,
   isGitRepo,
   onCompareResult,
 }: {
   repoKey: string;
-  /** False when the analyzed folder is not a git repo (no HEAD sha). */
+  analysisId: string;
   isGitRepo: boolean;
   onCompareResult: (data: AnalyzeResponse) => void;
 }) {
   const compareMode = useCityStore((state) => state.compareMode);
   const setCompareMode = useCityStore((state) => state.setCompareMode);
-
   const active = compareMode !== "static";
-
   const changeQuery = useQuery({
-    queryKey: ["compare-analysis", repoKey, compareMode],
-    queryFn: async (): Promise<AnalyzeResponse> => {
-      const response = await fetch("/api/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source: "local", mode: compareMode, repoKey }),
-      });
-      const body: unknown = await response.json().catch(() => null);
-      if (response.ok && typeof body === "object" && body !== null && typeof (body as { graph?: unknown }).graph === "object") {
-        return body as AnalyzeResponse;
-      }
-      if (typeof body === "object" && body !== null && typeof (body as { error?: unknown }).error === "string") {
-        throw new Error((body as { error: string }).error);
-      }
-      throw new Error(`Compare request failed (${response.status})`);
-    },
+    queryKey: ["compare-analysis", analysisId, compareMode],
+    queryFn: ({ signal }) => fetchAnalyzeJson(
+      { source: "local", mode: compareMode as ActiveCompareMode, repoKey, analysisId },
+      signal,
+    ),
     enabled: active && isGitRepo,
     staleTime: Infinity,
     retry: false,
   });
 
-  // Hand the validated compare result up once per change-set so the scene
-  // re-renders from the same { graph, layout } pair (an effect, not a
-  // render-phase call — the parent sets state).
   useEffect(() => {
-    if (changeQuery.data !== undefined && changeQuery.data.changeSet !== undefined) {
+    if (changeQuery.data?.analysisId === analysisId && changeQuery.data.changeSet !== undefined) {
       onCompareResult(changeQuery.data);
     }
-  }, [changeQuery.data, onCompareResult]);
+  }, [analysisId, changeQuery.data, onCompareResult]);
 
+  const changeId = changeQuery.data?.changeSet?.changeId ?? "";
   const summaryQuery = useQuery({
-    queryKey: ["compare-summary", repoKey, compareMode, summaryCacheSha(changeQuery.data?.changeSet)],
-    queryFn: () => fetchSummary(repoKey, compareMode as ActiveCompareMode),
-    enabled: active && changeQuery.data !== undefined,
+    queryKey: ["compare-summary", analysisId, changeId],
+    queryFn: ({ signal }) => fetchSummary(
+      { repoKey, analysisId, changeId },
+      compareMode as ActiveCompareMode,
+      signal,
+    ),
+    enabled: active && changeId.length > 0,
     staleTime: Infinity,
     retry: false,
   });
@@ -118,11 +98,7 @@ export function CompareBar({
           />
         </div>
       )}
-      <div
-        role="tablist"
-        aria-label="Compare view mode"
-        className="pill flex gap-1 p-1"
-      >
+      <div role="tablist" aria-label="Compare view mode" className="pill flex gap-1 p-1">
         {MODES.map(([value, label, hint]) => {
           const disabled = value !== "static" && !isGitRepo;
           return (
@@ -145,12 +121,6 @@ export function CompareBar({
   );
 }
 
-/** The (mode, state-sha) pair that keys the summary query — "" while pending. */
-function summaryCacheSha(changeSet: ChangeSet | undefined): string {
-  if (changeSet === undefined) return "";
-  return changeSet.workdirHash ?? changeSet.headSha;
-}
-
 type UseQueryResultLike<T> = {
   isPending: boolean;
   isError: boolean;
@@ -165,23 +135,18 @@ function DiffSummary({
 }: {
   mode: ActiveCompareMode;
   changeQuery: UseQueryResultLike<AnalyzeResponse>;
-  summaryQuery: UseQueryResultLike<{ summary: string; cached: boolean }>;
+  summaryQuery: UseQueryResultLike<SummaryResponse>;
 }) {
   if (changeQuery.isPending) {
-    return (
-      <p className="mt-1 text-[11px] text-[var(--ink-secondary)]">
-        {mode === "workdir" ? "comparing the working directory…" : "comparing with the previous commit…"}
-      </p>
-    );
+    return <p className="mt-1 text-[11px] text-[var(--ink-secondary)]">
+      {mode === "workdir" ? "comparing the working directory…" : "comparing with the previous commit…"}
+    </p>;
   }
   if (changeQuery.isError || changeQuery.data === undefined) {
-    return (
-      <p role="alert" className="mt-1 text-[11px] leading-relaxed text-[#C05B4A]">
-        {changeQuery.error?.message ?? "Compare unavailable"}
-      </p>
-    );
+    return <p role="alert" className="mt-1 text-[11px] leading-relaxed text-[#C05B4A]">
+      {changeQuery.error?.message ?? "Compare unavailable"}
+    </p>;
   }
-
   const changeSet: ChangeSet | undefined = changeQuery.data.changeSet;
   if (changeSet === undefined) {
     return <p className="mt-1 text-[11px] text-[var(--ink-secondary)]">no change data in this analysis</p>;
@@ -195,18 +160,14 @@ function DiffSummary({
 
   return (
     <div>
-      <div className="mt-2 flex items-center justify-between">
-        <p className="font-mono text-[10px] text-[var(--ink-secondary)]">
-          {parts.length > 0 ? parts.join(" · ") : "clean — nothing to commit"}
-        </p>
-      </div>
+      <p className="mt-2 font-mono text-[10px] text-[var(--ink-secondary)]">
+        {parts.length > 0 ? parts.join(" · ") : "clean — nothing to commit"}
+      </p>
       <div className="mt-2">
         {summaryQuery.isPending ? (
           <p className="text-[11px] text-[var(--ink-secondary)]">summarizing the changes…</p>
         ) : summaryQuery.isError ? (
-          <p role="alert" className="text-[11px] leading-relaxed text-[#C05B4A]">
-            {summaryQuery.error?.message}
-          </p>
+          <p role="alert" className="text-[11px] leading-relaxed text-[#C05B4A]">{summaryQuery.error?.message}</p>
         ) : summaryQuery.data ? (
           <p className="text-[11px] leading-relaxed text-[var(--ink)]">
             {summaryQuery.data.summary}

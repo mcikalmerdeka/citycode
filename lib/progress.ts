@@ -22,7 +22,26 @@
  */
 
 /** Coarse pipeline milestones, in request-source order. */
-export type AnalysisStage = "cloning" | "walking" | "parsing" | "layout" | "saving" | "loading-snapshot";
+export type AnalysisStage =
+  | "checking-cache"
+  | "cloning"
+  | "walking"
+  | "parsing"
+  | "skimming"
+  | "layout"
+  | "saving"
+  | "loading-snapshot";
+
+const ANALYSIS_STAGES = new Set<AnalysisStage>([
+  "checking-cache",
+  "cloning",
+  "walking",
+  "parsing",
+  "skimming",
+  "layout",
+  "saving",
+  "loading-snapshot",
+]);
 
 /** One in-flight progress event: the stage reached plus a fixed detail note. */
 export interface ProgressLine {
@@ -30,12 +49,16 @@ export interface ProgressLine {
   stage: AnalysisStage;
   /** Human-readable, stable-detail note (e.g. "1,234 files") — no timings. */
   detail?: string;
+  /** Real parser-unit counts; never a fabricated overall percentage. */
+  processed?: number;
+  total?: number;
 }
 
 /** The terminal failure line — mirrors the 400 { error } body of the JSON path. */
 export interface ErrorLine {
   type: "error";
   error: string;
+  cancelled?: true;
 }
 
 /** The final response line — the exact object the JSON path returns. */
@@ -55,6 +78,10 @@ export const NDJSON_CONTENT_TYPE = "application/x-ndjson";
 /** True when a response Content-Type marks this as a streamable analyze body. */
 export function isNdjsonContentType(contentType: string | null | undefined): boolean {
   return typeof contentType === "string" && contentType.split(";")[0].trim() === NDJSON_ACCEPT;
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0;
 }
 
 /** Encode one NDJSON line (compact JSON + "\n") — server side. */
@@ -84,14 +111,26 @@ export function parseNdjsonLine(text: string): AnalyzeNdjsonLine | null {
   const record = parsed as Record<string, unknown>;
   const type = record.type;
   if (type === "progress" && typeof record.stage === "string") {
+    if (!ANALYSIS_STAGES.has(record.stage as AnalysisStage)) return null;
+    const hasProcessed = record.processed !== undefined;
+    const hasTotal = record.total !== undefined;
+    if (hasProcessed !== hasTotal) return null;
+    if (
+      hasProcessed &&
+      (!isPositiveInteger(record.processed) || !isPositiveInteger(record.total) || record.processed > record.total)
+    ) {
+      return null;
+    }
     return {
       type: "progress",
       stage: record.stage as AnalysisStage,
       ...(typeof record.detail === "string" && record.detail.length > 0 ? { detail: record.detail } : {}),
+      ...(hasProcessed ? { processed: record.processed as number, total: record.total as number } : {}),
     };
   }
   if (type === "error" && typeof record.error === "string") {
-    return { type: "error", error: record.error };
+    if (record.cancelled !== undefined && record.cancelled !== true) return null;
+    return { type: "error", error: record.error, ...(record.cancelled === true ? { cancelled: true } : {}) };
   }
   if (type === "result" && typeof record.result === "object" && record.result !== null) {
     return { type: "result", result: record.result as Record<string, unknown> };

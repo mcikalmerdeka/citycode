@@ -95,9 +95,11 @@ export function loadSnapshotGuide(
   repoKey: string,
   headSha: string | undefined,
   modelId: string,
+  analysisId: string,
 ): RepoGuide | undefined {
   const snapshot = loadSnapshot(repoKey, headSha);
-  const perModel = snapshot?.repoGuides?.[modelId];
+  if (snapshot?.analysisId !== analysisId) return undefined;
+  const perModel = snapshot.repoGuides?.[modelId];
   if (perModel !== undefined) return ensureGuideModel(perModel);
   const legacy = snapshot?.repoGuide;
   if (legacy !== undefined && guideModelId(legacy) === modelId) return ensureGuideModel(legacy);

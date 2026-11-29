@@ -86,8 +86,8 @@ async function postForData(url: string, payload: unknown, failure: string): Prom
 }
 
 /** Cache-only probe: never generates, never 503s — it only reports whether a guide exists. */
-async function probeGuide(repoKey: string): Promise<ProbeResult> {
-  const body = await postForData("/api/guidance", { repoKey, probe: true }, "Repo guidance request failed");
+async function probeGuide(repoKey: string, analysisId: string): Promise<ProbeResult> {
+  const body = await postForData("/api/guidance", { repoKey, analysisId, probe: true }, "Repo guidance request failed");
   if (isRecord(body) && typeof body.cached === "boolean") {
     if (body.cached === false) return { cached: false };
     if (isRepoGuide(body.guide)) return { cached: true, guide: body.guide };
@@ -95,16 +95,16 @@ async function probeGuide(repoKey: string): Promise<ProbeResult> {
   throw new Error("Repo guidance returned an unexpected response");
 }
 
-async function fetchGuide(repoKey: string, modelId: string): Promise<GuideResponse> {
-  const body = await postForData("/api/guidance", { repoKey, model: modelId }, "Repo guidance request failed");
+async function fetchGuide(repoKey: string, analysisId: string, modelId: string): Promise<GuideResponse> {
+  const body = await postForData("/api/guidance", { repoKey, analysisId, model: modelId }, "Repo guidance request failed");
   if (isRecord(body) && isRepoGuide(body.guide) && typeof body.cached === "boolean") {
     return { guide: body.guide, cached: body.cached };
   }
   throw new Error("Repo guidance returned an unexpected response");
 }
 
-async function fetchWorkflow(repoKey: string, workflowId: string, model: string): Promise<WorkflowDetail> {
-  const body = await postForData("/api/guidance/workflow", { repoKey, workflowId, model }, "Workflow trace failed");
+async function fetchWorkflow(repoKey: string, analysisId: string, workflowId: string, model: string): Promise<WorkflowDetail> {
+  const body = await postForData("/api/guidance/workflow", { repoKey, analysisId, workflowId, model }, "Workflow trace failed");
   if (isRecord(body) && isWorkflowDetail(body.detail)) return body.detail;
   throw new Error("The workflow trace returned an unexpected response");
 }
@@ -130,18 +130,20 @@ function LoadingState() {
 
 export function GuidanceModal({
   repoKey,
+  analysisId,
   open,
   onClose,
 }: {
   repoKey: string;
+  analysisId: string;
   open: boolean;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
 
   const probe = useQuery({
-    queryKey: ["guide-probe", repoKey],
-    queryFn: () => probeGuide(repoKey),
+    queryKey: ["guide-probe", analysisId],
+    queryFn: () => probeGuide(repoKey, analysisId),
     staleTime: Infinity, // same session + same repo → the checkpoint never regresses
     retry: false,
     enabled: open && repoKey.length > 0,
@@ -177,7 +179,7 @@ export function GuidanceModal({
 
   useEffect(() => {
     run.current += 1;
-  }, [repoKey]);
+  }, [analysisId]);
 
   const close = useCallback(() => {
     run.current += 1;
@@ -229,7 +231,7 @@ export function GuidanceModal({
       setGenerating(true);
       setPickerError(null);
       try {
-        const result = await fetchGuide(repoKey, modelId);
+        const result = await fetchGuide(repoKey, analysisId, modelId);
         if (run.current !== token) return; // closed or switched repo while generating
         setGenerated({ model: modelId, guide: result.guide, cached: result.cached });
         setPickerMode(null);
@@ -246,7 +248,7 @@ export function GuidanceModal({
         if (run.current === token) setGenerating(false);
       }
     },
-    [repoKey],
+    [analysisId, repoKey],
   );
 
   const playWorkflow = async (workflow: WorkflowSummary): Promise<void> => {
@@ -257,8 +259,8 @@ export function GuidanceModal({
     setFailure(null);
     try {
       const detail = await queryClient.fetchQuery({
-        queryKey: ["workflow", repoKey, model, workflow.id],
-        queryFn: () => fetchWorkflow(repoKey, workflow.id, model),
+        queryKey: ["workflow", analysisId, model, workflow.id],
+        queryFn: () => fetchWorkflow(repoKey, analysisId, workflow.id, model),
         staleTime: Infinity,
       });
       if (run.current !== token) return; // closed or switched repo while tracing
@@ -289,7 +291,7 @@ export function GuidanceModal({
     setAsking(true);
     setAskError(null);
     try {
-      const body = await postForData("/api/guidance/ask", { repoKey, question, model }, "Could not create that demo");
+      const body = await postForData("/api/guidance/ask", { repoKey, analysisId, question, model }, "Could not create that demo");
       if (!isRecord(body) || !isWorkflowSummary(body.workflow)) {
         throw new Error("The server returned an unexpected response");
       }

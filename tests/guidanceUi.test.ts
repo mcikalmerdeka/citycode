@@ -65,14 +65,14 @@ describe("ModelPicker markup", () => {
 
 describe("GuidanceModal wiring (source assertions)", () => {
   it("probes cache-only before generating, so a cached guide skips the picker", () => {
-    expect(modalSource).toContain('queryKey: ["guide-probe", repoKey]');
-    expect(modalSource).toContain("{ repoKey, probe: true }");
+    expect(modalSource).toContain('queryKey: ["guide-probe", analysisId]');
+    expect(modalSource).toContain("{ repoKey, analysisId, probe: true }");
   });
 
   it("sends the session model with the guide, trace, and ask requests", () => {
-    expect(modalSource).toContain("fetchGuide(repoKey, modelId)");
-    expect(modalSource).toContain("postForData(\"/api/guidance/workflow\", { repoKey, workflowId, model }");
-    expect(modalSource).toContain("{ repoKey, question, model }");
+    expect(modalSource).toContain("fetchGuide(repoKey, analysisId, modelId)");
+    expect(modalSource).toContain("postForData(\"/api/guidance/workflow\", { repoKey, analysisId, workflowId, model }");
+    expect(modalSource).toContain("{ repoKey, analysisId, question, model }");
   });
 
   it("names the generating model on the chip and defaults the picker to the shared default model", () => {

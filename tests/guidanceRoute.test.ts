@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as guidePost } from "../app/api/guidance/route";
 import { POST as workflowPost } from "../app/api/guidance/workflow/route";
-import { rememberGuide, resetStoresForTests, storeGraph } from "../lib/llm/graphCache";
+import { rememberGuide, resetStoresForTests, storeAnalysis } from "../lib/llm/graphCache";
+import { computeAnalysisId } from "../lib/analysis/identity";
+import { computeRepoKey } from "../lib/repoKey";
 import { DEFAULT_LLM_MODEL } from "../lib/llm/models";
 import { resetLlmClientCacheForTests } from "../lib/llm/client";
 import type { RepoGuide, WorkflowDetail } from "../lib/guidance/types";
@@ -82,12 +84,44 @@ function routeGraph(repoPath: string): CodeGraph {
   };
 }
 
-function request(body: unknown): Request {
+function analysisIdForRepo(repoKey: string): string {
+  return computeAnalysisId({
+    repoKey,
+    headSha: "abc123",
+    stateFingerprint: `state:${repoKey}`,
+    skim: false,
+  });
+}
+
+function storeGraph(graph: CodeGraph): void {
+  const repoKey = computeRepoKey(graph);
+  storeAnalysis({
+    analysisId: analysisIdForRepo(repoKey),
+    stateFingerprint: `state:${repoKey}`,
+    fileStats: {},
+    skim: false,
+    graph,
+    layout: { buildings: [], districts: [], roads: [], repoPath: graph.repoPath },
+    warnings: [],
+  });
+}
+
+function rawRequest(body: unknown): Request {
   return new Request("http://localhost:3000/api/guidance", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+function request(body: unknown): Request {
+  if (typeof body === "object" && body !== null && "repoKey" in body) {
+    const record = body as Record<string, unknown>;
+    if (typeof record.repoKey === "string" && record.analysisId === undefined) {
+      return rawRequest({ ...record, analysisId: analysisIdForRepo(record.repoKey) });
+    }
+  }
+  return rawRequest(body);
 }
 
 /** Run `fn` with an OPENAI_API_KEY configured, restoring the environment after. */
@@ -139,6 +173,14 @@ describe("POST /api/guidance", () => {
   it("400 on missing repoKey and on unknown repoKey", async () => {
     expect((await guidePost(request({}))).status).toBe(400);
     expect((await guidePost(request({ repoKey: "local:E:/nowhere" }))).status).toBe(400);
+  });
+
+  it("rejects missing and wrong analysis revisions before any LLM call", async () => {
+    storeGraph(routeGraph("E:/repos/revision"));
+    const repoKey = "local:E:/repos/revision";
+    expect((await guidePost(rawRequest({ repoKey }))).status).toBe(400);
+    expect((await guidePost(rawRequest({ repoKey, analysisId: "b".repeat(64) }))).status).toBe(400);
+    expect(generate).not.toHaveBeenCalled();
   });
 
   it("tier 1: a second request is served from the warm cache with no LLM call", async () => {
@@ -216,7 +258,7 @@ describe("POST /api/guidance", () => {
       const first = await guidePost(request({ repoKey: "local:E:/repos/sel", model: "claude-haiku-5-5" }));
       expect(first.status).toBe(200);
       expect(await first.json()).toEqual({ guide: HAIKU_GUIDE, cached: false });
-      expect(generate).toHaveBeenCalledWith(expect.anything(), expect.anything(), "claude-haiku-5-5");
+      expect(generate).toHaveBeenCalledWith(expect.anything(), expect.anything(), "claude-haiku-5-5", { skim: false });
     });
   });
 
@@ -268,7 +310,7 @@ describe("POST /api/guidance/ask", () => {
 
   function seedGuide(): void {
     storeGraph(routeGraph("E:/repos/ask"));
-    rememberGuide(key, "abc123", GUIDE);
+    rememberGuide(analysisIdForRepo(key), GUIDE);
   }
 
   it("400 on bad body, empty or oversized question, unknown repo, or no guide", async () => {
@@ -289,11 +331,11 @@ describe("POST /api/guidance/ask", () => {
       const first = await askPost(request({ repoKey: key, question: "How does it work?" }));
       expect(first.status).toBe(200);
       expect(await first.json()).toEqual({ workflow: CUSTOM, existing: false });
-      expect(getCachedGuide(key, "abc123", DEFAULT_LLM_MODEL)!.workflows.map((w) => w.id)).toEqual(["run-it", "how-does-it-work"]);
+      expect(getCachedGuide(analysisIdForRepo(key), DEFAULT_LLM_MODEL)!.workflows.map((w) => w.id)).toEqual(["run-it", "how-does-it-work"]);
 
       design.mockImplementation(async () => ({ workflow: { ...CUSTOM, id: "second", question: "Another?" } }));
       await askPost(request({ repoKey: key, question: "Another?" }));
-      expect(getCachedGuide(key, "abc123", DEFAULT_LLM_MODEL)!.workflows.map((w) => w.id)).toEqual(["run-it", "how-does-it-work", "second"]);
+      expect(getCachedGuide(analysisIdForRepo(key), DEFAULT_LLM_MODEL)!.workflows.map((w) => w.id)).toEqual(["run-it", "how-does-it-work", "second"]);
     });
   });
 
@@ -304,7 +346,7 @@ describe("POST /api/guidance/ask", () => {
       const again = await askPost(request({ repoKey: key, question: "  how DOES it work? " }));
       expect(await again.json()).toEqual({ workflow: CUSTOM, existing: true });
       expect(design).toHaveBeenCalledOnce();
-      expect(getCachedGuide(key, "abc123", DEFAULT_LLM_MODEL)!.workflows).toHaveLength(2);
+      expect(getCachedGuide(analysisIdForRepo(key), DEFAULT_LLM_MODEL)!.workflows).toHaveLength(2);
     });
   });
 
@@ -319,11 +361,11 @@ describe("POST /api/guidance/ask", () => {
 
   it("threads the session model into the design call", async () => {
     storeGraph(routeGraph("E:/repos/ask"));
-    rememberGuide(key, "abc123", HAIKU_GUIDE);
+    rememberGuide(analysisIdForRepo(key), HAIKU_GUIDE);
     await withBothKeys(async () => {
       const response = await askPost(request({ repoKey: key, question: "How does it work?", model: "claude-haiku-5-5" }));
       expect(response.status).toBe(200);
-      expect(design).toHaveBeenCalledWith(expect.anything(), "How does it work?", ["run-it"], "claude-haiku-5-5");
+      expect(design).toHaveBeenCalledWith(expect.anything(), "How does it work?", ["run-it"], "claude-haiku-5-5", { skim: false });
     });
   });
 
@@ -362,7 +404,7 @@ describe("POST /api/guidance/workflow", () => {
 
   function seedGuide(): void {
     storeGraph(routeGraph("E:/repos/wf"));
-    rememberGuide(key, "abc123", GUIDE);
+    rememberGuide(analysisIdForRepo(key), GUIDE);
   }
 
   it("400 on malformed JSON and on missing fields", async () => {
@@ -412,7 +454,7 @@ describe("POST /api/guidance/workflow", () => {
 
   it("workflow traces are cached per model even for the same workflow id", async () => {
     seedGuide(); // default model's guide
-    rememberGuide(key, "abc123", HAIKU_GUIDE); // same workflow id, other model's guide
+    rememberGuide(analysisIdForRepo(key), HAIKU_GUIDE); // same workflow id, other model's guide
     await withBothKeys(async () => {
       const first = await workflowPost(request({ repoKey: key, workflowId: "run-it", model: "claude-haiku-5-5" }));
       expect(first.status).toBe(200);

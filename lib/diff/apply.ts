@@ -44,6 +44,8 @@ export interface NodeChange {
 
 /** The classified change a compare view renders. */
 export interface ChangeSet {
+  /** Exact compare-state identity; attached by the analyze pipeline. */
+  changeId?: string;
   /** Sha of the newer commit — "" when the diff had no head sha. */
   headSha: string;
   /** Sha of the older commit — "" when the diff had no base sha. */

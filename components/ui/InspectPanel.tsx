@@ -102,9 +102,11 @@ function FileLinkList({
 export function InspectPanel({
   graph,
   repoKey,
+  analysisId,
 }: {
   graph: CodeGraph | null;
   repoKey: string | null;
+  analysisId: string | null;
 }) {
   const selectedId = useCityStore((state) => state.selectedId);
   const select = useCityStore((state) => state.select);
@@ -222,8 +224,8 @@ export function InspectPanel({
         </section>
       )}
 
-      {repoKey !== null && selectedId !== null && (
-        <ExplainPanel repoKey={repoKey} fileId={selectedId} />
+      {repoKey !== null && analysisId !== null && selectedId !== null && (
+        <ExplainPanel repoKey={repoKey} analysisId={analysisId} fileId={selectedId} />
       )}
 
       <FileLinkList

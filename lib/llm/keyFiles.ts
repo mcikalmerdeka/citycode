@@ -14,8 +14,7 @@
  * contents total, truncated with a visible marker.
  */
 
-import { readFile } from "node:fs/promises";
-import path from "node:path";
+import { readGraphSource, SourceReadError, type ExpectedSourceStats } from "../source/reader";
 import type { CodeGraph, FileNode } from "../types";
 
 export interface KeyFile {
@@ -72,7 +71,10 @@ function category(id: string): number {
   return 2;
 }
 
-export async function selectKeyFiles(graph: CodeGraph): Promise<KeyFileSelection> {
+export async function selectKeyFiles(
+  graph: CodeGraph,
+  expectedStats?: Record<string, ExpectedSourceStats>,
+): Promise<KeyFileSelection> {
   if (graph.files.length === 0) return { files: [], droppedByBudget: 0 };
 
   const fanIn = new Map<string, number>();
@@ -119,11 +121,11 @@ export async function selectKeyFiles(graph: CodeGraph): Promise<KeyFileSelection
       dropped += candidates.length - files.length - dropped;
       break;
     }
-    const abs = path.join(graph.repoPath, ...candidate.id.split("/"));
     let contents: string;
     try {
-      contents = await readFile(abs, "utf8");
-    } catch {
+      contents = await readGraphSource(graph, candidate.id, expectedStats);
+    } catch (error) {
+      if (!(error instanceof SourceReadError)) throw error;
       dropped += 1;
       continue;
     }

@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { POST } from "../app/api/analyze/route";
+import { runAnalyzePipeline } from "../app/api/analyze/pipeline";
 import {
   NDJSON_ACCEPT,
   encodeNdjsonLine,
@@ -37,6 +38,8 @@ describe("ndjson line codec", () => {
       .toEqual({ type: "progress", stage: "parsing", detail: "3 files" });
     expect(parseNdjsonLine(encodeNdjsonLine({ type: "error", error: "CityCode: boom" })))
       .toEqual({ type: "error", error: "CityCode: boom" });
+    expect(parseNdjsonLine(encodeNdjsonLine({ type: "error", error: "CityCode: analysis cancelled", cancelled: true })))
+      .toEqual({ type: "error", error: "CityCode: analysis cancelled", cancelled: true });
     expect(parseNdjsonLine(encodeNdjsonLine({ type: "result", result: { repoKey: "k" } })))
       .toEqual({ type: "result", result: { repoKey: "k" } });
   });
@@ -47,6 +50,7 @@ describe("ndjson line codec", () => {
     expect(parseNdjsonLine("{not json")).toBeNull();
     expect(parseNdjsonLine("plain text")).toBeNull();
     expect(parseNdjsonLine('{"type":"unknown"}')).toBeNull();
+    expect(parseNdjsonLine('{"type":"progress","stage":"invented"}')).toBeNull();
   });
 
   it("content-type negotiation helper", () => {
@@ -119,14 +123,15 @@ describe("POST /api/analyze — NDJSON stage stream", () => {
     if (response.body === null) throw new Error("expected a body");
 
     const stages: string[] = [];
+    const fileCounts: string[] = [];
     let result: Record<string, unknown> | undefined;
     for await (const line of readNdjsonLines(response.body)) {
       const event = parseNdjsonLine(line);
       if (event === null) continue;
       if (event.type === "progress") {
         stages.push(event.stage);
-        if (event.stage === "parsing") {
-          expect(event.detail).toBe("2 files");
+        if (event.processed !== undefined && event.total !== undefined) {
+          fileCounts.push(`${event.processed}/${event.total}`);
         }
       } else if (event.type === "result") {
         result = event.result;
@@ -135,7 +140,16 @@ describe("POST /api/analyze — NDJSON stage stream", () => {
       }
     }
 
-    expect(stages).toEqual(["walking", "parsing", "layout", "saving"]);
+    expect(stages).toEqual([
+      "checking-cache",
+      "walking",
+      "parsing",
+      "parsing",
+      "parsing",
+      "layout",
+      "saving",
+    ]);
+    expect(fileCounts).toEqual(["1/2", "2/2"]);
     expect(result).toBeDefined();
     expect(result?.repoKey).toBeTypeOf("string");
     const graph = result?.graph as { files: unknown[] };
@@ -170,9 +184,74 @@ describe("POST /api/analyze — NDJSON stage stream", () => {
 
     // The "walking" milestone fires before the folder is even inspected —
     // a coarse stage signal, not a claim of success.
-    expect(events).toEqual(['{"type":"progress","stage":"walking"}']);
+    expect(events).toEqual([
+      '{"type":"progress","stage":"checking-cache"}',
+      '{"type":"progress","stage":"walking"}',
+    ]);
     expect(errorLine).toMatch(/input folder does not exist/);
   }, 60_000);
+
+  it("recovers LOC overflow through the same explicit skim pipeline signal", async () => {
+    const dir = makeTempDir("citycode-progloc-");
+    dirs.push(dir);
+    writeFiles(dir, [{ path: "big.ts", contents: Array.from({ length: 20 }, () => "const n = 1;").join("\n") }]);
+    const stages: string[] = [];
+
+    const { status, body } = await runAnalyzePipeline(
+      { source: "local", path: dir },
+      (stage) => stages.push(stage),
+      new AbortController().signal,
+      { buildOptions: { maxTotalLoc: 10 } },
+    );
+
+    expect(status).toBe(200);
+    expect(stages[0]).toBe("checking-cache");
+    expect(stages).toContain("skimming");
+    expect(body).toMatchObject({ skim: true });
+  }, 60_000);
+
+  it("throttles file counts to the first, twenty-fifth, and final file", async () => {
+    const dir = makeTempDir("citycode-progthrottle-");
+    dirs.push(dir);
+    writeFiles(dir, Array.from({ length: 27 }, (_, index) => ({
+      path: `f${index}.ts`,
+      contents: `export const value${index} = ${index};\n`,
+    })));
+    const processed: number[] = [];
+
+    const { status } = await runAnalyzePipeline(
+      { source: "local", path: dir },
+      (_stage, _detail, progress) => {
+        if (progress !== undefined) processed.push(progress.processed);
+      },
+      new AbortController().signal,
+    );
+
+    expect(status).toBe(200);
+    expect(processed).toEqual([1, 25, 27]);
+  }, 60_000);
+
+  it("an aborted stream ends with cancellation and never emits a result", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const request = new Request("http://localhost/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: NDJSON_ACCEPT },
+      body: JSON.stringify({ source: "local", path: "unused" }),
+      signal: controller.signal,
+    });
+
+    const response = await POST(request);
+    if (response.body === null) throw new Error("expected a body");
+    const events = [];
+    for await (const line of readNdjsonLines(response.body)) {
+      const event = parseNdjsonLine(line);
+      if (event !== null) events.push(event);
+    }
+
+    expect(events.some((event) => event.type === "result")).toBe(false);
+    expect(events.at(-1)).toEqual({ type: "error", error: "CityCode: analysis cancelled", cancelled: true });
+  });
 
   it("without the Accept header the JSON path stays byte-compatible", async () => {
     const dir = makeTempDir("citycode-progjson-");
