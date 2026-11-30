@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { envParams } from "@/components/city/orbitMath";
+import { updateWindowUniforms } from "@/components/city/buildingStyle";
 import {
   backdropFor,
   lightingFor,
@@ -71,5 +72,27 @@ describe("deterministic rain", () => {
     expect(rainOpacityFor(env, "reduced", false)).toBe(1);
     expect(rainOpacityFor(env, "minimal", false)).toBe(0);
     expect(env.wet).toBe(1);
+  });
+});
+
+describe("compiled wall environment uniforms", () => {
+  it("updates existing window and wall-weather uniforms after compilation", () => {
+    const uniforms = {
+      cityNight: { value: 0 },
+      cityDusk: { value: 0 },
+      cityLightsOn: { value: 0 },
+      cityRain: { value: 0 },
+      cityCloud: { value: 0 },
+      cityWet: { value: 0 },
+    };
+    const nightUniform = uniforms.cityNight;
+    updateWindowUniforms(uniforms, envParams("night", "rain"));
+    expect(uniforms.cityNight.value).toBe(1);
+    expect(uniforms.cityDusk.value).toBe(0);
+    expect(uniforms.cityLightsOn.value).toBe(1);
+    expect(uniforms.cityRain.value).toBe(1);
+    expect(uniforms.cityCloud.value).toBe(1);
+    expect(uniforms.cityWet.value).toBe(1);
+    expect(uniforms.cityNight).toBe(nightUniform);
   });
 });

@@ -41,6 +41,7 @@ import {
   roofColorFor,
   roofKindFor,
   roofRiseFor,
+  updateWindowUniforms,
   variantFor,
   wallColorFor,
   type DetailBox,
@@ -80,6 +81,7 @@ export const STATUS_COLORS: Record<NodeStatus, string> = {
 
 const FOUNDATION_H = 0.9;
 const RISE_DURATION = 1.5;
+const WINDOW_ENV_DAMPING = 4;
 
 const ROOF_KINDS: readonly RoofKind[] = ["gable", "hip", "flat"];
 
@@ -233,6 +235,8 @@ export function Buildings({
 
   const groupRefs = useRef<(THREE.InstancedMesh | null)[]>([null, null, null]);
   const roofRefs = useRef<Record<RoofKind, THREE.InstancedMesh | null>>({ gable: null, hip: null, flat: null });
+  const windowShaders = useRef<(THREE.WebGLProgramParametersWithUniforms | null)[]>([null, null, null]);
+  const windowEnv = useRef<EnvParams>({ ...env });
   const setRoofMesh = useCallback((kind: RoofKind, mesh: THREE.InstancedMesh | null) => {
     roofRefs.current[kind] = mesh;
   }, []);
@@ -244,7 +248,15 @@ export function Buildings({
 
   const hoverRef = useRef<THREE.Mesh>(null);
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, delta) => {
+    const environmentMix = reducedMotion.current ? 1 : 1 - Math.exp(-WINDOW_ENV_DAMPING * delta);
+    for (const key of Object.keys(windowEnv.current) as (keyof EnvParams)[]) {
+      windowEnv.current[key] = THREE.MathUtils.lerp(windowEnv.current[key], env[key], environmentMix);
+    }
+    for (const shader of windowShaders.current) {
+      if (shader !== null) updateWindowUniforms(shader.uniforms, windowEnv.current);
+    }
+
     if (riseAnims.length > 0 && !reducedMotion.current) {
       if (riseStart.current === null) riseStart.current = clock.elapsedTime;
       const t = clock.elapsedTime - riseStart.current;
@@ -306,7 +318,10 @@ export function Buildings({
             <meshStandardMaterial
               roughness={0.88}
               metalness={0}
-              onBeforeCompile={detailed ? (shader) => injectWindows(shader, env) : undefined}
+              onBeforeCompile={detailed ? (shader) => {
+                windowShaders.current[variant] = shader;
+                injectWindows(shader, env);
+              } : undefined}
             />
             {list.map((building) => (
               <Instance

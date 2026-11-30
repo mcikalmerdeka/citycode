@@ -272,6 +272,25 @@ export function deriveArchitecturalDetails(
   return details;
 }
 
+/** Update the already-compiled wall uniforms without rebuilding the material. */
+export function updateWindowUniforms(
+  uniforms: Record<string, { value: unknown }>,
+  env: EnvParams,
+): void {
+  const values = {
+    cityNight: env.night,
+    cityDusk: env.dusk,
+    cityLightsOn: env.lightsOn,
+    cityRain: env.rain,
+    cityCloud: env.cloud,
+    cityWet: env.wet,
+  } as const;
+  for (const [name, value] of Object.entries(values)) {
+    const uniform = uniforms[name];
+    if (uniform !== undefined) uniform.value = value;
+  }
+}
+
 /**
  * Procedural windows + environment response, injected into the shared wall
  * material via onBeforeCompile. Regular storybook rows of dark glass with a
@@ -282,12 +301,7 @@ export function injectWindows(
   shader: THREE.WebGLProgramParametersWithUniforms,
   env: EnvParams,
 ): void {
-  shader.uniforms.cityNight = { value: env.night };
-  shader.uniforms.cityDusk = { value: env.dusk };
-  shader.uniforms.cityLightsOn = { value: env.lightsOn };
-  shader.uniforms.cityRain = { value: env.rain };
-  shader.uniforms.cityCloud = { value: env.cloud };
-  shader.uniforms.cityWet = { value: env.wet };
+  updateWindowUniforms(shader.uniforms, env);
 
   const glass = new THREE.Color(BUILDING_COLORS.windowGlass);
   const frame = new THREE.Color(BUILDING_COLORS.windowFrame);
