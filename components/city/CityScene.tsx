@@ -1,8 +1,10 @@
 "use client";
 
 /**
- * Deterministic diorama composition. Camera controls live in CameraRig;
- * layout semantics and the public { layout, changeSet } props stay unchanged.
+ * Deterministic diorama composition with unchanged public { layout, changeSet } props.
+ * Dependency routes are Selected by default, with All/Off in World settings.
+ * Atmosphere owns lighting/rain independently of Simulation; fixed detail caps
+ * live in detailTier.ts. Compare switches never reposition layout geometry.
  */
 
 import { useMemo } from "react";

@@ -11,10 +11,10 @@
  * Rules preserved from the previous renderer:
  * - Compare status NEVER recolors walls — it tints roofs (via compareAccent)
  *   plus a thin base ring for construction/rubble.
- * - Hover: warm brightness lift; selection: pulsing warm emissive overlay.
+ * - Hover: warm brightness lift; selection: non-occluding outline/base pulse.
  * - Fresh buildings rise from foundation height once over RISE_DURATION.
- * - LOD: past LOD_DETAIL_THRESHOLD the window shader switches off; past
- *   LOD_SHADOW_THRESHOLD buildings no longer cast shadows.
+ * - LOD: full detail through 400 buildings, reduced through 900, minimal
+ *   above 900; picking, selection, compare, and guided flow never degrade.
  */
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -28,6 +28,7 @@ import type { NodeChange, NodeStatus } from "@/lib/diff/apply";
 import { BUILDING_COLORS, COMPARE_ACCENTS } from "@/lib/city/theme";
 import { useCityStore } from "@/lib/store";
 import { compareAccent, roofRidgeOrientation } from "./compareAccent";
+import { sceneDetailTier } from "./detailTier";
 import {
   CAP_OVERHANG,
   ROOF_OVERHANG,
@@ -78,8 +79,6 @@ export const STATUS_COLORS: Record<NodeStatus, string> = {
 };
 
 const FOUNDATION_H = 0.9;
-const LOD_DETAIL_THRESHOLD = 400;
-const LOD_SHADOW_THRESHOLD = 900;
 const RISE_DURATION = 1.5;
 
 const ROOF_KINDS: readonly RoofKind[] = ["gable", "hip", "flat"];
@@ -147,8 +146,9 @@ export function Buildings({
   const setHovered = useCityStore((state) => state.setHovered);
   const requestFocus = useCityStore((state) => state.requestFocus);
 
-  const detailed = buildings.length <= LOD_DETAIL_THRESHOLD;
-  const castShadow = buildings.length <= LOD_SHADOW_THRESHOLD;
+  const detailTier = sceneDetailTier(buildings.length);
+  const detailed = detailTier === "full";
+  const castShadow = detailTier !== "minimal";
 
   const heightFor = useCallback(
     (building: Building): number =>

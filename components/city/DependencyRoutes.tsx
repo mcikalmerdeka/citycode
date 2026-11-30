@@ -1,6 +1,11 @@
 "use client";
 
-/** Selected-by-default directional dependency routes; All/Off are world preferences. */
+/**
+ * Directional dependency routes in logical importer → imported order.
+ * Selected is the default; World settings also offers All and Off. One street
+ * graph is reused per network, Manhattan fallback is streetless-only, and
+ * reduced motion freezes dash flow without hiding the paths themselves.
+ */
 
 import { useEffect, useMemo, useRef, type ComponentRef } from "react";
 import * as THREE from "three";
