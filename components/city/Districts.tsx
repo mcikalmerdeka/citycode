@@ -38,6 +38,7 @@ import type { Building, District } from "@/lib/city/layout";
 import type { StreetNetwork } from "@/lib/city/streets";
 import { GROUND_COLORS } from "@/lib/city/theme";
 import { useCityStore } from "@/lib/store";
+import { isPlazaDistrict } from "./sceneDetails";
 
 /** Curb value range: depth 0 starts at BASE, deepening toward TOP. */
 const CURB_BASE = GROUND_COLORS.kerbLight;
@@ -79,14 +80,6 @@ function curbColorFor(depth: number): string {
   const color = new THREE.Color(CURB_BASE);
   color.lerp(new THREE.Color(CURB_TOP), Math.min(depth * 0.18, 0.65));
   return `#${color.getHexString()}`;
-}
-
-/** Plaza rule: total building height (LOC proxy) ≥ half the busiest district's. */
-function isPlazaDistrict(district: District, totalHeight: Map<string, number>): boolean {
-  const own = totalHeight.get(district.path) ?? 0;
-  let max = 0;
-  for (const value of totalHeight.values()) max = Math.max(max, value);
-  return own >= max / 2 && own > 0;
 }
 
 /**

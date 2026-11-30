@@ -55,6 +55,14 @@ export const GROUND_COLORS = {
   stage: "#EFEBE2",
 } as const;
 
+/** Shared street-furniture materials; existing ground tokens remain the source for glass/tubs. */
+export const STREET_FURNITURE_COLORS = {
+  metal: "#4A4038",
+  glass: GROUND_COLORS.lampGlow,
+  benchWood: "#9C6B45",
+  planterTub: GROUND_COLORS.sidewalk,
+} as const;
+
 /**
  * Building palette: walls, roofs, brick. `wallTones` gives the diorama its
  * non-identical-house variety (the reference app's facades alternate cream,

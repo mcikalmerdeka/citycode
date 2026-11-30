@@ -22,6 +22,7 @@ import { Districts } from "./Districts";
 import { DependencyRoutes } from "./DependencyRoutes";
 import { Roads } from "./Roads";
 import { Simulation } from "./Simulation";
+import { StreetFurniture } from "./StreetFurniture";
 import { DioramaBase } from "./DioramaBase";
 import { Environment } from "./Environment";
 import { FlowOverlay } from "./FlowOverlay";
@@ -115,6 +116,7 @@ export function CityScene({ layout, changeSet }: { layout: CityLayout; changeSet
           <Districts districts={layout.districts} buildings={layout.buildings} streets={streets} />
           <Roads streets={streets} />
           <DependencyRoutes streets={streets} roads={layout.roads} buildings={layout.buildings} />
+          <StreetFurniture streets={streets} districts={layout.districts} buildings={layout.buildings} />
           <Buildings buildings={layout.buildings} changes={compareMap} envParams={env} />
           <Simulation
             network={network}

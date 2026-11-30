@@ -6,6 +6,7 @@ import {
   PAGE_COLORS,
   SHADER_UNIFORMS,
   SIM_COLORS,
+  STREET_FURNITURE_COLORS,
   TREE_COLORS,
 } from "@/lib/city/theme";
 
@@ -22,6 +23,7 @@ describe("theme palettes", () => {
     expect(BUILDING_COLORS).toBeDefined();
     expect(TREE_COLORS).toBeDefined();
     expect(SIM_COLORS).toBeDefined();
+    expect(STREET_FURNITURE_COLORS).toBeDefined();
     expect(COMPARE_ACCENTS).toBeDefined();
   });
 
@@ -32,6 +34,7 @@ describe("theme palettes", () => {
       BUILDING_COLORS,
       TREE_COLORS,
       SIM_COLORS,
+      STREET_FURNITURE_COLORS,
       COMPARE_ACCENTS,
     ] as Record<string, unknown>[];
     for (const group of groups) {
@@ -111,6 +114,17 @@ describe("theme palettes", () => {
     ]) {
       expect(COMPARE_ACCENTS).toHaveProperty(key);
     }
+  });
+
+  it("adds pinned street-furniture colors without replacing ground tokens", () => {
+    expect(STREET_FURNITURE_COLORS).toEqual({
+      metal: "#4A4038",
+      glass: "#F2E2B8",
+      benchWood: "#9C6B45",
+      planterTub: "#D7D1C6",
+    });
+    expect(GROUND_COLORS.lampGlow).toBe("#F2E2B8");
+    expect(GROUND_COLORS.sidewalk).toBe("#D7D1C6");
   });
 
   it("SHADER_UNIFORMS is exactly the shader uniform tuple", () => {
