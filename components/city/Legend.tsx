@@ -121,7 +121,7 @@ function LegendRows({ comparing, compareMode }: { comparing: boolean; compareMod
             />
           </span>
           <span className="text-[11px] leading-none text-[var(--ink-secondary)]">
-            accent · import route along streets
+            dependency routes · selected file or All view
           </span>
         </li>
         <li className="flex items-center gap-2.5">

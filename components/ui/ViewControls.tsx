@@ -16,7 +16,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { DAY_PHASES, WEATHERS, type DayPhase, type Weather } from "@/lib/city/theme";
-import { useCityStore } from "@/lib/store";
+import { useCityStore, type ConnectionMode } from "@/lib/store";
 
 const PHASE_LABELS: Record<DayPhase, string> = {
   morning: "Morning",
@@ -30,6 +30,13 @@ const WEATHER_LABELS: Record<Weather, string> = {
   cloudy: "Cloudy",
   rain: "Rain",
 };
+
+const CONNECTION_LABELS: Record<ConnectionMode, string> = {
+  selected: "Selected",
+  all: "All",
+  off: "Off",
+};
+const CONNECTION_MODES = ["selected", "all", "off"] as const;
 
 /** A labelled segmented control: equal-width options in a soft track. */
 function SegmentedGroup({
@@ -70,6 +77,8 @@ export function ViewControls() {
   const setTimeOfDay = useCityStore((state) => state.setTimeOfDay);
   const weather = useCityStore((state) => state.weather);
   const setWeather = useCityStore((state) => state.setWeather);
+  const connectionMode = useCityStore((state) => state.connectionMode);
+  const setConnectionMode = useCityStore((state) => state.setConnectionMode);
   const showLabels = useCityStore((state) => state.showLabels);
   const toggleLabels = useCityStore((state) => state.toggleLabels);
   const requestResetView = useCityStore((state) => state.requestResetView);
@@ -142,6 +151,13 @@ export function ViewControls() {
           current={weather}
           onSelect={setWeather as (value: never) => void}
           renderLabel={(value) => WEATHER_LABELS[value as Weather]}
+        />
+        <SegmentedGroup
+          label="Connection routes"
+          options={CONNECTION_MODES}
+          current={connectionMode}
+          onSelect={setConnectionMode as (value: never) => void}
+          renderLabel={(value) => CONNECTION_LABELS[value as ConnectionMode]}
         />
         <label className="flex cursor-pointer items-center justify-between gap-2 border-t border-[var(--border)] pt-3 text-xs text-[var(--ink)]">
           District labels

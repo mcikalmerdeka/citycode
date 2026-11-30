@@ -63,6 +63,7 @@ describe("ViewControls store wiring", () => {
     useCityStore.setState({
       timeOfDay: "noon",
       weather: "clear",
+      connectionMode: "selected",
       resetViewRequest: 0,
     });
   });
@@ -70,9 +71,10 @@ describe("ViewControls store wiring", () => {
   it("renders reset + every day phase and weather option", () => {
     const html = renderToStaticMarkup(createElement(ViewControls));
     expect(html).toContain("Reset view");
-    for (const label of ["Morning", "Noon", "Sunset", "Night", "Clear", "Cloudy", "Rain"]) {
+    for (const label of ["Morning", "Noon", "Sunset", "Night", "Clear", "Cloudy", "Rain", "Selected", "All", "Off"]) {
       expect(html).toContain(label);
     }
+    expect(html).toContain("Connection routes");
   });
 
   it("marks the active day phase and weather with aria-pressed", () => {
@@ -83,9 +85,9 @@ describe("ViewControls store wiring", () => {
     const html = renderToStaticMarkup(createElement(ViewControls));
     const pressed = html.match(/aria-pressed="true"[^>]*>([^<]+)</g) ?? [];
     const pressedLabels = pressed.map((m) => m.replace(/.*>([^<]+)</, "$1"));
-    expect(pressedLabels).toEqual(["Noon", "Clear"]);
+    expect(pressedLabels).toEqual(["Noon", "Clear", "Selected"]);
     // Every option carries an explicit aria-pressed (a11y contract).
-    expect((html.match(/aria-pressed=/g) ?? []).length).toBe(7);
+    expect((html.match(/aria-pressed=/g) ?? []).length).toBe(10);
   });
 
   it("requestResetView increments the store counter (the Reset view handler)", () => {
@@ -106,7 +108,9 @@ describe("slim street display", () => {
   it("Roads renders street corridors instead of import-edge polylines", () => {
     const src = readFileSync("components/city/Roads.tsx", "utf8");
     expect(src).toContain("deriveStreetNetwork");
-    expect(src).toContain("routeAccent");
+    expect(src).toContain("buildRoadGeometrySet");
+    expect(src).not.toContain("routeAccent");
+    expect(src).not.toContain("touched");
     // The blast-pulse machinery died with the import-edge ribbons.
     expect(src).not.toContain("BLAST_ROAD_WIDTH");
   });
@@ -121,9 +125,10 @@ describe("slim street display", () => {
 
   it("Legend and StatsBar speak street vocabulary", () => {
     const legend = readFileSync("components/city/Legend.tsx", "utf8");
-    // Streets get their own swatch; the route accent is data encoding.
+    // Neutral streets and directional dependency routes use separate swatches.
     expect(legend).toContain("routeAccent");
     expect(legend).toContain("asphalt");
+    expect(legend).toContain("dependency routes");
     // The old hardcoded import-road swatch is retired.
     expect(legend).not.toContain("#77746F");
     // Two real-sized districts yield separator + ring corridors.

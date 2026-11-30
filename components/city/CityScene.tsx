@@ -19,6 +19,7 @@ import { Buildings } from "./Buildings";
 import { CameraRig } from "./CameraRig";
 import { ChangeOverlays } from "./ChangeOverlays";
 import { Districts } from "./Districts";
+import { DependencyRoutes } from "./DependencyRoutes";
 import { Roads } from "./Roads";
 import { Simulation } from "./Simulation";
 import { DioramaBase } from "./DioramaBase";
@@ -112,7 +113,8 @@ export function CityScene({ layout, changeSet }: { layout: CityLayout; changeSet
           <Environment bounds={bounds} />
           <DioramaBase bounds={bounds} />
           <Districts districts={layout.districts} buildings={layout.buildings} streets={streets} />
-          <Roads streets={streets} roads={layout.roads} buildings={layout.buildings} />
+          <Roads streets={streets} />
+          <DependencyRoutes streets={streets} roads={layout.roads} buildings={layout.buildings} />
           <Buildings buildings={layout.buildings} changes={compareMap} envParams={env} />
           <Simulation
             network={network}
