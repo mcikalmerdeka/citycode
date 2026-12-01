@@ -2,13 +2,13 @@
 
 > **Single source of truth for execution status.**
 >
-> - Requirements: [`project-description/citycode-prd-v2.md`](./project-description/citycode-prd-v2.md)
-> - Architecture & stack decisions: [`project-description/citycode-tech-stack-v2.md`](./project-description/citycode-tech-stack-v2.md) — _treated as the ARCHITECTURE.md for this project_
+> - Current requirements: [`docs/superpowers/specs/2026-11-24-citycode-cohesive-workbench-design.md`](./docs/superpowers/specs/2026-11-24-citycode-cohesive-workbench-design.md)
+> - Current implementation plans: [`docs/superpowers/plans/`](./docs/superpowers/plans/)
 > - Update this file as work progresses; keep statuses honest.
 >
 > **Status legend:** ✅ done · 🚧 in progress · ⬜ pending · ⏸️ deferred · ❌ cancelled
 >
-> Last updated: 2026-09-24 (Phase 7 complete)
+> Last updated: 2026-11-30 (workbench revamp implementation; final integration pending)
 
 ---
 
@@ -376,7 +376,7 @@ Phase 3's `--depth 1` clone meant a GitHub import had exactly one commit, so "Pr
 
 ## Currently Working On
 
-**Phase 7 — complete (2026-09-24). Project done.** Hardening & polish fully wired: the large-repo guard (`MAX_PARSE_FILES` 1500 / `MAX_TOTAL_LOC` 400k in `lib/parser/buildGraph.ts`, `SkimRequiredError` auto-retried as a skim build by `/api/analyze` → summarized city with `skim: true` + a "(repo)" warning), stage feedback (`lib/progress.ts` NDJSON stream negotiated by the Accept header; `ImportForm` + `ProgressStage` render live stages), readable input-folder error surfaces (ENOENT/EACCES/ENAMETOOLONG/ENOTDIR mapping + BOM strip), and real docs (README rewritten from the create-next-app boilerplate; `lib/README.md` updated). Evidence: 140/140 tests green across 15 files, lint + tsc + build clean, tokens measured (1,100-file repo full parse 651ms; 1,920-file repo auto-skim 821ms with summarized city), streamed progress verified over HTTP via curl-level POSTs. Browser walkthrough not run this session (per user instruction — API verified at the HTTP level). Next step: none — the project is done; only the stretch parking lot remains.
+**Cohesive workbench and diorama revamp — in implementation (2026-11-30), not a “project done” claim.** The workbench plan has implemented revision-scoped analysis/source contracts, truthful skim/progress/cancellation, content-derived workdir identities, secure source ranges/search, a cancellable session, responsive workbench regions, shared full/guided source, context-preserving compare refresh, and revision-scoped guidance with shared dialog focus behavior. The latest recorded full-suite checkpoint is 490/490 tests across 42 files, with clean lint and TypeScript; the Task 6–8 checkpoint was committed and pushed as `d0031e7` after 486/486 tests and a passing production build. Task 10 guidance/source focused suites pass 77/77. Final full regression/build and the six diorama tasks remain, and real-browser visual, accessibility, cancellation-race, source-navigation, and rendering-profile observations are explicitly deferred to the owner rather than claimed here.
 
 ## Quick Status
 
@@ -390,3 +390,4 @@ Phase 3's `--depth 1` clone meant a GitHub import had exactly one commit, so "Pr
 | 5     | Compare: HEAD vs. workdir     | ✅     | 100 |
 | 6     | Save / reload snapshots       | ✅     | 100 |
 | 7     | Hardening & polish            | ✅     | 100 |
+| 8     | Workbench & diorama revamp    | 🚧     | —   |

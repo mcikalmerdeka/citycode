@@ -2,11 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   getCachedGuide,
   getCachedWorkflow,
-  guidanceCacheKey,
   rememberGuide,
   rememberWorkflow,
   resetStoresForTests,
-  storeGraph,
+  storeAnalysis,
 } from "../lib/llm/graphCache";
 import { DEFAULT_LLM_MODEL } from "../lib/llm/models";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -46,59 +45,56 @@ const DETAIL: WorkflowDetail = {
 };
 
 describe("guidance caches", () => {
-  it("guide is repo-state keyed: headSha participates, undefined headSha is its own slot", () => {
-    expect(getCachedGuide("local:E:/repos/demo", "abc123", DEFAULT_LLM_MODEL)).toBeUndefined();
-    rememberGuide("local:E:/repos/demo", "abc123", GUIDE); // unstamped → the default model's slot
-    expect(getCachedGuide("local:E:/repos/demo", "abc123", DEFAULT_LLM_MODEL)).toBe(GUIDE);
-    // new HEAD ⇒ new guide slot
-    expect(getCachedGuide("local:E:/repos/demo", "def456", DEFAULT_LLM_MODEL)).toBeUndefined();
-    // non-git local folder ⇒ its own slot under headSha "none"
-    rememberGuide("local:E:/repos/demo", undefined, { ...GUIDE, identity: "no git" });
-    expect(guidanceCacheKey("local:E:/repos/demo", undefined, DEFAULT_LLM_MODEL)).toBe(
-      "local:E:/repos/demo\u0000none\u0000gpt-6-luna",
-    );
-    expect(getCachedGuide("local:E:/repos/demo", undefined, DEFAULT_LLM_MODEL)?.identity).toBe("no git");
+  const first = "a".repeat(64);
+  const second = "b".repeat(64);
+
+  it("guides and workflows are scoped by analysis revision, model, and workflow ID", () => {
+    expect(getCachedGuide(first, DEFAULT_LLM_MODEL)).toBeUndefined();
+    rememberGuide(first, GUIDE);
+    rememberGuide(first, { ...GUIDE, model: "claude-haiku-5-5", identity: "haiku's take" });
+    expect(getCachedGuide(first, DEFAULT_LLM_MODEL)).toBe(GUIDE);
+    expect(getCachedGuide(first, "claude-haiku-5-5")?.identity).toBe("haiku's take");
+    expect(getCachedGuide(second, DEFAULT_LLM_MODEL)).toBeUndefined();
+
+    rememberWorkflow(first, DEFAULT_LLM_MODEL, DETAIL);
+    expect(getCachedWorkflow(first, DEFAULT_LLM_MODEL, "wf")).toBe(DETAIL);
+    expect(getCachedWorkflow(first, DEFAULT_LLM_MODEL, "other")).toBeUndefined();
+    expect(getCachedWorkflow(first, "claude-haiku-5-5", "wf")).toBeUndefined();
+    expect(getCachedWorkflow(second, DEFAULT_LLM_MODEL, "wf")).toBeUndefined();
   });
 
-  it("each model keeps its own guide slot for the same repo state", () => {
-    rememberGuide("k", "s", GUIDE);
-    rememberGuide("k", "s", { ...GUIDE, model: "claude-haiku-5-5", identity: "haiku's take" });
-    expect(getCachedGuide("k", "s", DEFAULT_LLM_MODEL)).toBe(GUIDE);
-    expect(getCachedGuide("k", "s", "claude-haiku-5-5")?.identity).toBe("haiku's take");
-  });
+  it("replacing the current revision drops cached guidance for every model", () => {
+    const graphValue = graph([fileNode("a.ts")], []);
+    graphValue.repoPath = "E:/repos/reanalyzed";
+    const record = {
+      analysisId: first,
+      stateFingerprint: "first-state",
+      fileStats: {},
+      skim: false,
+      graph: graphValue,
+      layout: { buildings: [], districts: [], roads: [], repoPath: graphValue.repoPath },
+      warnings: [],
+    };
+    storeAnalysis(record);
+    rememberGuide(first, GUIDE);
+    rememberGuide(first, { ...GUIDE, model: "claude-haiku-5-5" });
+    rememberWorkflow(first, DEFAULT_LLM_MODEL, DETAIL);
 
-  it("workflows are cached per repo state, model, and workflow id", () => {
-    rememberWorkflow("k", "s", DEFAULT_LLM_MODEL, DETAIL);
-    expect(getCachedWorkflow("k", "s", DEFAULT_LLM_MODEL, "wf")).toBe(DETAIL);
-    expect(getCachedWorkflow("k", "s", DEFAULT_LLM_MODEL, "other")).toBeUndefined();
-    expect(getCachedWorkflow("k", "s", "claude-haiku-5-5", "wf")).toBeUndefined();
-    expect(getCachedWorkflow("k", "t", DEFAULT_LLM_MODEL, "wf")).toBeUndefined();
-  });
+    storeAnalysis(record);
+    expect(getCachedGuide(first, DEFAULT_LLM_MODEL)).toBeDefined();
 
-  it("re-analysis (a different graph object for the same repo) drops cached guidance for every model", () => {
-    const first = graph([fileNode("a.ts")], []);
-    first.repoPath = "E:/repos/reanalyzed";
-    const key = "local:E:/repos/reanalyzed";
-    storeGraph(first);
-    rememberGuide(key, "abc123", GUIDE);
-    rememberGuide(key, "abc123", { ...GUIDE, model: "claude-haiku-5-5" });
-    rememberWorkflow(key, "abc123", DEFAULT_LLM_MODEL, DETAIL);
-
-    storeGraph(first); // same object: nothing changed, nothing dropped
-    expect(getCachedGuide(key, "abc123", DEFAULT_LLM_MODEL)).toBeDefined();
-
-    storeGraph({ ...first }); // re-analyzed: new object for the same repo
-    expect(getCachedGuide(key, "abc123", DEFAULT_LLM_MODEL)).toBeUndefined();
-    expect(getCachedGuide(key, "abc123", "claude-haiku-5-5")).toBeUndefined();
-    expect(getCachedWorkflow(key, "abc123", DEFAULT_LLM_MODEL, "wf")).toBeUndefined();
+    storeAnalysis({ ...record, analysisId: second, stateFingerprint: "second-state" });
+    expect(getCachedGuide(first, DEFAULT_LLM_MODEL)).toBeUndefined();
+    expect(getCachedGuide(first, "claude-haiku-5-5")).toBeUndefined();
+    expect(getCachedWorkflow(first, DEFAULT_LLM_MODEL, "wf")).toBeUndefined();
   });
 
   it("resetStoresForTests clears them", () => {
-    rememberGuide("k", "s", GUIDE);
-    rememberWorkflow("k", "s", DEFAULT_LLM_MODEL, DETAIL);
+    rememberGuide(first, GUIDE);
+    rememberWorkflow(first, DEFAULT_LLM_MODEL, DETAIL);
     resetStoresForTests();
-    expect(getCachedGuide("k", "s", DEFAULT_LLM_MODEL)).toBeUndefined();
-    expect(getCachedWorkflow("k", "s", DEFAULT_LLM_MODEL, "wf")).toBeUndefined();
+    expect(getCachedGuide(first, DEFAULT_LLM_MODEL)).toBeUndefined();
+    expect(getCachedWorkflow(first, DEFAULT_LLM_MODEL, "wf")).toBeUndefined();
   });
 });
 
@@ -302,9 +298,9 @@ describe("guide prompts", () => {
     expect(buildGuideUserPrompt(only, { files: [], droppedByBudget: 0 })).toContain("FILE INDEX (2 of 2 files");
   });
 
-  it("embeds a skim notice when the graph has no edges and no functions", () => {
+  it("embeds a skim notice only when explicit provenance marks a skim build", () => {
     const g = graph([fileNode("src/one.ts")], []);
-    const prompt = buildGuideUserPrompt(g, { files: [], droppedByBudget: 0 });
+    const prompt = buildGuideUserPrompt(g, { files: [], droppedByBudget: 0 }, { skim: true });
     expect(prompt).toContain("summarized mode");
   });
 });
@@ -394,6 +390,7 @@ describe("snapshot guide fields", () => {
   function baseSnapshot(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     return {
       version: SNAPSHOT_VERSION,
+      analysisId: "a".repeat(64),
       source: "github",
       repoPathOrUrl: "https://github.com/owner/repo",
       stateFingerprint: "fp",

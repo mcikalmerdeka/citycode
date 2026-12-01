@@ -47,6 +47,40 @@ describe("workdirDiff", () => {
     expect(changed.workdirHash).not.toBe(first.workdirHash);
   });
 
+  it("a second edit to an already-modified file changes content identity without changing status", async () => {
+    const root = makeTempDir("citycode-wd-modified-content-");
+    dirs.push(root);
+    await makeBaseFixture(root);
+    const file = path.join(root, "A.ts");
+
+    fs.writeFileSync(file, 'export const revision = "B";\n');
+    const first = await workdirDiff(root);
+    expect(first.files.find((changed) => changed.path === "A.ts")?.kind).toBe("modified");
+
+    fs.writeFileSync(file, 'export const revision = "C";\n');
+    const second = await workdirDiff(root);
+    expect(second.files.find((changed) => changed.path === "A.ts")?.kind).toBe("modified");
+    expect(second.workdirHash).not.toBe(first.workdirHash);
+    expect((await workdirDiff(root)).workdirHash).toBe(second.workdirHash);
+  });
+
+  it("editing an existing untracked file changes content identity without changing ?? status", async () => {
+    const root = makeTempDir("citycode-wd-untracked-content-");
+    dirs.push(root);
+    await makeBaseFixture(root);
+    const file = path.join(root, "New.ts");
+
+    fs.writeFileSync(file, 'export const revision = "B";\n');
+    const first = await workdirDiff(root);
+    expect(first.files.find((changed) => changed.path === "New.ts")?.kind).toBe("untracked");
+
+    fs.writeFileSync(file, 'export const revision = "C";\n');
+    const second = await workdirDiff(root);
+    expect(second.files.find((changed) => changed.path === "New.ts")?.kind).toBe("untracked");
+    expect(second.workdirHash).not.toBe(first.workdirHash);
+    expect((await workdirDiff(root)).workdirHash).toBe(second.workdirHash);
+  });
+
   it("untracked-only: a new file lands as an untracked change with no patch", async () => {
     const root = makeTempDir("citycode-wd-untracked-");
     dirs.push(root);

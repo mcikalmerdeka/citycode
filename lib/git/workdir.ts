@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { lstat } from "node:fs/promises";
+import path from "node:path";
 import { simpleGit } from "simple-git";
 
 import {
@@ -32,9 +35,9 @@ export interface WorkdirDiff {
   /** Sha of HEAD — the state the working directory is compared against. */
   headSha?: string;
   /**
-   * Cheap change fingerprint: sha-256 over the `status --porcelain -uall`
-   * output. Same text → same hash; any workdir mutation changes it.
-   * Feeds Phase 6 cache invalidation.
+   * Content fingerprint: sha-256 over porcelain status, the full tracked
+   * patch, and sorted untracked regular-file bytes. Repeated edits therefore
+   * change compare/summary identity even when status text is unchanged.
    */
   workdirHash: string;
   /** Changed files, sorted by path. Untracked files carry zero patch counts. */
@@ -75,14 +78,13 @@ export async function workdirDiff(repoPath: string): Promise<WorkdirDiff> {
     "--porcelain",
     "-uall",
   ]);
-  const workdirHash = createHash("sha256").update(status).digest("hex");
-
   const files = parseStatusRows(status);
+  let fullDiff = "";
   if (files.length > 0) {
     // One combined diff of index+worktree vs HEAD covers every tracked file
     // in the change set (staged and unstaged alike). Untracked files never
-    // appear in a diff — they simply stay unmatched here.
-    const fullDiff = await git.raw([
+    // appear in a diff — their content is hashed separately below.
+    fullDiff = await git.raw([
       "-c",
       "core.quotepath=off",
       "diff",
@@ -93,8 +95,43 @@ export async function workdirDiff(repoPath: string): Promise<WorkdirDiff> {
     applyPatchDetails(files, fullDiff);
   }
 
+  const untracked = files.filter((file) => file.kind === "untracked").map((file) => file.path);
+  const workdirHash = await hashWorkdirContents(repoPath, status, fullDiff, untracked);
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return { headSha, workdirHash, files };
+}
+
+/** Hash actual compared content; never follow an untracked symlink outside the repo. */
+async function hashWorkdirContents(
+  repoPath: string,
+  status: string,
+  fullDiff: string,
+  untracked: readonly string[],
+): Promise<string> {
+  const hash = createHash("sha256");
+  hash.update("status\u0000");
+  hash.update(status);
+  hash.update("\u0000diff\u0000");
+  hash.update(fullDiff);
+  const sorted = [...untracked].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const fileId of sorted) {
+    hash.update(`\u0000untracked\u0000${fileId}\u0000`);
+    const absolute = path.join(repoPath, ...fileId.split("/"));
+    try {
+      const stats = await lstat(absolute);
+      if (!stats.isFile()) {
+        hash.update("nonregular\u0000");
+        continue;
+      }
+      for await (const chunk of createReadStream(absolute)) {
+        hash.update(chunk as Buffer);
+      }
+    } catch {
+      // A vanished/unreadable untracked path still has a deterministic marker.
+      hash.update("unreadable\u0000");
+    }
+  }
+  return hash.digest("hex");
 }
 
 /**

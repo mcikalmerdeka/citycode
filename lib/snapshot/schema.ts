@@ -14,6 +14,7 @@
  * corrupt or stale-format snapshots are silently regenerated, never crash.
  */
 
+import { isRevisionId } from "../analysis/contracts";
 import type { CityLayout } from "../city/layout";
 import type { RepoGuide, WorkflowDetail } from "../guidance/types";
 import type { BuildWarning } from "../parser/buildGraph";
@@ -21,10 +22,9 @@ import type { CodeGraph, GraphSource } from "../types";
 
 /**
  * Bump when the Snapshot shape changes; mismatching files are cache misses.
- * v2: layout metrics changed (larger world, footprint shrink + cap) — old
- * snapshots would serve stale, denser city geometry.
+ * v3: required analysis revision identity; v2 files are cache misses.
  */
-export const SNAPSHOT_VERSION = 2;
+export const SNAPSHOT_VERSION = 3;
 
 /**
  * One persisted per-file explanation. `size`/`mtimeMs` are the source
@@ -52,6 +52,8 @@ export type CompareSummarySlot = string;
 /** The versioned, on-disk snapshot of one analyzed repo state. */
 export interface Snapshot {
   version: number;
+  /** Derived identity of this exact parsed source revision. */
+  analysisId: string;
   /** Where the codebase came from — mirrors CodeGraph.source. */
   source: GraphSource;
   /**
@@ -132,6 +134,7 @@ function isStr(value: unknown): value is string {
 export function isSnapshot(value: unknown): value is Snapshot {
   if (!isRecord(value)) return false;
   if (value.version !== SNAPSHOT_VERSION) return false;
+  if (!isRevisionId(value.analysisId)) return false;
   if (value.source !== "local" && value.source !== "github") return false;
   if (!isStr(value.repoPathOrUrl) || !isStr(value.stateFingerprint)) return false;
   if (value.headSha !== undefined && !isStr(value.headSha)) return false;

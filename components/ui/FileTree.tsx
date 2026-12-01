@@ -32,21 +32,13 @@ import type { ReactNode } from "react";
 
 import type { CodeGraph, FileNode } from "@/lib/types";
 import type { ChangeSet, NodeStatus } from "@/lib/diff/apply";
+import { COMPARE_ACCENTS } from "@/lib/city/theme";
 import { useCityStore } from "@/lib/store";
 
-/**
- * Mirror of STATUS_COLORS (components/city/Buildings.tsx) — keep in sync.
- * Duplicated deliberately: importing the Buildings component here would pull
- * the entire three.js chunk into this always-mounted sidebar chunk.
- */
-const STATUS_COLORS: Record<NodeStatus, string> = {
-  construction: "#f59e0b",
-  fresh: "#a3e635",
-  foundation: "#e2e8f0",
-  rubble: "#57534e",
-  moved: "#22d3ee",
-  blast: "#ef4444",
-};
+/** Shared DOM-safe palette; importing scene materials would pull Three.js into this bundle. */
+export function compareStatusColor(status: NodeStatus): string {
+  return COMPARE_ACCENTS[status];
+}
 
 /** One node of the IDE tree: a folder or a leaf file. */
 interface TreeNode {
@@ -228,7 +220,7 @@ export function FileTree({
             <span
               aria-hidden="true"
               className="h-1.5 w-1.5 shrink-0 rounded-full"
-              style={{ background: status === undefined ? "#C9C6BF" : STATUS_COLORS[status] }}
+              style={{ background: status === undefined ? "#C9C6BF" : compareStatusColor(status) }}
             />
             <span
               className={`min-w-0 truncate font-mono text-[11px] ${

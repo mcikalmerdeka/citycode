@@ -92,7 +92,11 @@ function topLevelFolderLines(graph: CodeGraph): string[] {
 }
 
 /** The user message for the guide request (pure). */
-export function buildGuideUserPrompt(graph: CodeGraph, keyFiles: KeyFileSelection): string {
+export function buildGuideUserPrompt(
+  graph: CodeGraph,
+  keyFiles: KeyFileSelection,
+  options: { skim?: boolean } = {},
+): string {
   const totalLoc = graph.files.reduce((sum, file) => sum + file.loc, 0);
   const indexed = rankIndexFiles(graph, INDEX_MAX_FILES).sort((a, b) =>
     a.file.id < b.file.id ? -1 : a.file.id > b.file.id ? 1 : 0,
@@ -100,11 +104,9 @@ export function buildGuideUserPrompt(graph: CodeGraph, keyFiles: KeyFileSelectio
   const indexedIds = new Set(indexed.map((entry) => entry.file.id));
   const edgeLines = indexEdgeLines(graph, indexedIds, INDEX_MAX_EDGE_LINES);
   const fileBlocks = keyFiles.files.map((file) => `--- ${file.path}\n${file.contents}`);
-  // Skim-mode graphs carry no functions and no edges — say so the guide can caveat itself.
-  const skim =
-    graph.edges.length === 0 && graph.files.every((file) => file.functions.length === 0)
-      ? "(Note: this repo was analyzed in summarized mode — function and import data was omitted, so work from paths, sizes, and the excerpts below.)"
-      : "";
+  const skim = options.skim === true
+    ? "(Note: this repo was analyzed in summarized mode — function and import data was omitted, so work from paths, sizes, and the excerpts below.)"
+    : "";
 
   return [
     `Source: ${graph.source} — ${graph.repoPath}`,
@@ -143,13 +145,14 @@ export async function generateRepoGuide(
   graph: CodeGraph,
   keyFiles: KeyFileSelection,
   modelId: string = DEFAULT_LLM_MODEL,
+  options: { skim?: boolean } = {},
 ): Promise<{ guide: RepoGuide }> {
   const { client, model } = getLlmClient(modelId);
   const response = await client.chat.completions.create({
     model,
     messages: [
       { role: "system", content: GUIDE_SYSTEM_PROMPT },
-      { role: "user", content: buildGuideUserPrompt(graph, keyFiles) },
+      { role: "user", content: buildGuideUserPrompt(graph, keyFiles, options) },
     ],
     reasoning_effort: LLM_REASONING_EFFORT,
   });
@@ -179,15 +182,18 @@ export const ASK_SYSTEM_PROMPT = [
 ].join("\n");
 
 /** The user message for a custom-demo request (pure). */
-export function buildAskUserPrompt(graph: CodeGraph, question: string): string {
+export function buildAskUserPrompt(
+  graph: CodeGraph,
+  question: string,
+  options: { skim?: boolean } = {},
+): string {
   const indexed = rankIndexFiles(graph, INDEX_MAX_FILES).sort((a, b) =>
     a.file.id < b.file.id ? -1 : a.file.id > b.file.id ? 1 : 0,
   );
   const edgeLines = indexEdgeLines(graph, new Set(indexed.map((entry) => entry.file.id)), INDEX_MAX_EDGE_LINES);
-  const skim =
-    graph.edges.length === 0 && graph.files.every((file) => file.functions.length === 0)
-      ? "(Note: summarized mode — no function or import data; work from paths and sizes.)"
-      : "";
+  const skim = options.skim === true
+    ? "(Note: summarized mode — no function or import data; work from paths and sizes.)"
+    : "";
   return [
     `QUESTION: ${question}`,
     `Source: ${graph.source} — ${graph.repoPath}`,
@@ -213,13 +219,14 @@ export async function designWorkflow(
   question: string,
   existingIds: Iterable<string>,
   modelId: string = DEFAULT_LLM_MODEL,
+  options: { skim?: boolean } = {},
 ): Promise<{ workflow: WorkflowSummary }> {
   const { client, model } = getLlmClient(modelId);
   const response = await client.chat.completions.create({
     model,
     messages: [
       { role: "system", content: ASK_SYSTEM_PROMPT },
-      { role: "user", content: buildAskUserPrompt(graph, question) },
+      { role: "user", content: buildAskUserPrompt(graph, question, options) },
     ],
     reasoning_effort: LLM_REASONING_EFFORT,
   });

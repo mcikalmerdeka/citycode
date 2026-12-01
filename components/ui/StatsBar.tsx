@@ -41,7 +41,15 @@ function Stat({ value, label }: { value: number; label: string }) {
   );
 }
 
-export function StatsBar({ layout }: { layout: CityLayout }) {
+interface StatsBarProps {
+  layout: CityLayout;
+  fromCache?: true;
+  skim?: true;
+  source?: string;
+  headSha?: string;
+}
+
+export function StatsBar({ layout, fromCache, skim, source, headSha }: StatsBarProps) {
   const stats = computeCityStats(layout);
 
   return (
@@ -50,6 +58,14 @@ export function StatsBar({ layout }: { layout: CityLayout }) {
       <Stat value={stats.districts} label="districts" />
       <Stat value={stats.streets} label="streets" />
       <Stat value={stats.roads} label="imports" />
+      {source !== undefined || headSha !== undefined || fromCache === true || skim === true ? (
+        <span className="stat-provenance">
+          {source !== undefined ? <span>{source}</span> : null}
+          {headSha !== undefined ? <span className="font-mono">{headSha.slice(0, 7)}</span> : null}
+          {fromCache === true ? <span>cached</span> : null}
+          {skim === true ? <span>skim</span> : null}
+        </span>
+      ) : null}
     </div>
   );
 }

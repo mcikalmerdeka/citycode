@@ -18,6 +18,8 @@ export interface BuildWarning {
 export interface BuildGraphResult {
   graph: CodeGraph;
   warnings: BuildWarning[];
+  /** Explicit parser provenance; empty functions/edges do not imply skim. */
+  skim: boolean;
 }
 
 /**
@@ -58,20 +60,15 @@ export interface BuildGraphOptions {
    * warnings or any persisted artifact, so the determinism contract is
    * untouched.
    */
-  onProgress?: (event: { stage: "walked"; files: number } | { stage: "parsed" }) => void;
+  onProgress?: (event: BuildGraphProgress) => void;
+  /** Best-effort cancellation between file units, never inside synchronous WASM. */
+  signal?: AbortSignal;
 }
 
-/**
- * Skim-detection helper for the UI: a graph whose files carry no parsed
- * functions and whose edges are empty — exactly the shape skim mode
- * produces. Not a proof (a tiny repo could coincidentally parse to this
- * shape), so the response's explicit `skim` flag is the primary signal;
- * this helper lets the renderer cope with skim snapshots served from the
- * Phase 6 tier, where the flag travels via `Snapshot.skim`.
- */
-export function isSkimResult(graph: CodeGraph): boolean {
-  return graph.files.length > 0 && graph.edges.length === 0 && graph.files.every((file) => file.functions.length === 0);
-}
+export type BuildGraphProgress =
+  | { stage: "walked"; files: number }
+  | { stage: "file"; processed: number; total: number }
+  | { stage: "parsed" };
 
 /**
  * The readable error thrown when a repo exceeds the size limits without
@@ -81,24 +78,22 @@ export function isSkimResult(graph: CodeGraph): boolean {
  * fallback instead of failing the request.
  */
 export class SkimRequiredError extends Error {
-  constructor(fileCount: number, limit: number = MAX_PARSE_FILES) {
-    super(
-      `CityCode: this repository has ${fileCount} source files — above the ${limit} limit for full rendering. ` +
-        "Re-run with skim mode to render a summarized city (district blocks with per-district file counts, no per-file buildings).",
-    );
-    this.name = "SkimRequiredError";
-  }
-}
+  readonly kind: "files" | "loc";
+  readonly count: number;
+  readonly limit: number;
 
-/**
- * The readable error thrown when a repo exceeds the total-lines limit
- * mid-parse. Deterministic: only counts and the fixed limits appear.
- */
-function locCutoffError(totalLoc: number, limit: number): Error {
-  return new Error(
-    `CityCode: this repository has ${totalLoc} lines of code — above the ${limit} limit for full rendering. ` +
-      "Re-run with skim mode to render a summarized city (buildings sized by lines of code, no per-file functions or import roads).",
-  );
+  constructor({ kind, count, limit }: { kind: "files" | "loc"; count: number; limit: number }) {
+    const message = kind === "files"
+      ? `CityCode: this repository has ${count} source files — above the ${limit} limit for full rendering. ` +
+        "Re-run with skim mode to render a summarized city (district blocks with per-district file counts, no per-file buildings)."
+      : `CityCode: this repository has ${count} lines of code — above the ${limit} limit for full rendering. ` +
+        "Re-run with skim mode to render a summarized city (buildings sized by lines of code, no per-file functions or import roads).";
+    super(message);
+    this.name = "SkimRequiredError";
+    this.kind = kind;
+    this.count = count;
+    this.limit = limit;
+  }
 }
 
 /** Internal per-file record once read + parsed successfully. */
@@ -172,7 +167,7 @@ export async function buildGraph(
   const maxTotalLoc = options.maxTotalLoc ?? MAX_TOTAL_LOC;
   const skim = options.skim === true;
   if (!skim && sourceFiles.length > maxParseFiles) {
-    throw new SkimRequiredError(sourceFiles.length, maxParseFiles);
+    throw new SkimRequiredError({ kind: "files", count: sourceFiles.length, limit: maxParseFiles });
   }
 
   const repoInfo = await getRepoInfo(absoluteRoot);
@@ -190,13 +185,14 @@ export async function buildGraph(
       message: `large repository — summarized city: ${sourceFiles.length} files, per-file functions and import roads omitted; buildings sized by lines of code`,
     });
     const files: FileNode[] = [];
-    let totalLoc = 0;
-    for (const file of sourceFiles) {
+    for (const [index, file] of sourceFiles.entries()) {
+      options.signal?.throwIfAborted();
       let source: string;
       try {
         source = stripBom(fs.readFileSync(file.absolutePath, "utf8"));
       } catch {
         warnings.push({ path: file.id, message: "skipped: file could not be read" });
+        options.onProgress?.({ stage: "file", processed: index + 1, total: sourceFiles.length });
         continue;
       }
       const loc = countLines(source);
@@ -209,10 +205,7 @@ export async function buildGraph(
         externalImports: [],
         unresolvedImports: [],
       });
-      totalLoc += loc;
-    }
-    if (totalLoc > maxTotalLoc) {
-      throw locCutoffError(totalLoc, maxTotalLoc);
+      options.onProgress?.({ stage: "file", processed: index + 1, total: sourceFiles.length });
     }
     files.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     warnings.sort(compareWarnings);
@@ -223,17 +216,19 @@ export async function buildGraph(
       repoPath: absoluteRoot.split(path.sep).join("/"),
       source,
     };
-    return { graph, warnings };
+    return { graph, warnings, skim: true };
   }
 
   const parsed: ParsedFile[] = [];
   let totalLoc = 0;
-  for (const file of sourceFiles) {
+  for (const [index, file] of sourceFiles.entries()) {
+    options.signal?.throwIfAborted();
     let source: string;
     try {
       source = stripBom(fs.readFileSync(file.absolutePath, "utf8"));
     } catch {
       warnings.push({ path: file.id, message: "skipped: file could not be read" });
+      options.onProgress?.({ stage: "file", processed: index + 1, total: sourceFiles.length });
       continue;
     }
     const fileLoc = countLines(source);
@@ -241,16 +236,19 @@ export async function buildGraph(
     if (totalLoc > maxTotalLoc) {
       // Mid-walk abort (fileCount check already ran): determinism cost zero
       // because the error path yields no graph at all.
-      throw locCutoffError(totalLoc, maxTotalLoc);
+      throw new SkimRequiredError({ kind: "loc", count: totalLoc, limit: maxTotalLoc });
     }
     let extraction: ExtractionResult;
     try {
       extraction = await extractFromFile(file.language, source);
     } catch {
       warnings.push({ path: file.id, message: "skipped: file could not be parsed" });
+      options.onProgress?.({ stage: "file", processed: index + 1, total: sourceFiles.length });
       continue;
     }
+    options.signal?.throwIfAborted();
     parsed.push({ id: file.id, language: file.language, loc: fileLoc, extraction });
+    options.onProgress?.({ stage: "file", processed: index + 1, total: sourceFiles.length });
   }
   options.onProgress?.({ stage: "parsed" });
 
@@ -285,7 +283,7 @@ export async function buildGraph(
     repoPath: absoluteRoot.split(path.sep).join("/"),
     source,
   };
-  return { graph, warnings };
+  return { graph, warnings, skim: false };
 }
 
 /**

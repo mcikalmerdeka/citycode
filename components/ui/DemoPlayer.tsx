@@ -19,9 +19,18 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { FLOW_SPEEDS, flowClock, useFlowStore } from "@/lib/guidance/flowStore";
 import { useCityStore } from "@/lib/store";
 
-import { CodePeek } from "./CodePeek";
+import { GuidanceNarration } from "./GuidanceSections";
 
 const ACCENT = "#5B5BD6";
+
+/** Dock-only player frame; legacy floating translations must not shift its content. */
+export function GuidedPlayerSection({ children }: { children: ReactNode }) {
+  return (
+    <section aria-label="Guided demo player" className="panel relative z-30 w-full overflow-hidden">
+      {children}
+    </section>
+  );
+}
 
 function Icon({ children }: { children: ReactNode }) {
   return (
@@ -164,23 +173,11 @@ export function DemoPlayer({
   if (flow === null) return null;
   const step = flow.steps[Math.min(index, flow.steps.length - 1)]!;
   const last = flow.steps.length - 1;
-  const range =
-    step.startLine !== undefined && step.endLine !== undefined ? ` · L${step.startLine}–${step.endLine}` : "";
-  const hasCode = flow.kind === "flow" && step.excerpt !== undefined;
   const nextSpeed = FLOW_SPEEDS[(FLOW_SPEEDS.indexOf(speed) + 1) % FLOW_SPEEDS.length]!;
 
   return (
     <>
-      {hasCode && showCode ? (
-        <div className="pointer-events-auto absolute right-3.5 top-16 z-30 flex max-h-[calc(100%-19rem)] w-[min(30rem,40%)] flex-col">
-          <CodePeek step={step} />
-        </div>
-      ) : null}
-
-      <section
-        aria-label="Guided demo player"
-        className="panel absolute bottom-4 left-1/2 z-30 w-[min(40rem,calc(100%-2rem))] -translate-x-1/2 overflow-hidden"
-      >
+      <GuidedPlayerSection>
         <header className="flex items-start gap-3 px-4 pt-3">
           <div className="min-w-0 flex-1">
             <p className="eyebrow">
@@ -219,11 +216,13 @@ export function DemoPlayer({
             </span>
             <p className="min-w-0 truncate text-[13px] font-semibold text-[var(--ink)]">{step.title}</p>
           </div>
-          <p className="mt-1 truncate font-mono text-[11px] text-[var(--ink-secondary)]" title={step.fileId}>
-            {step.fileId}
-            {range}
-          </p>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ink)]">{step.narration}</p>
+          <GuidanceNarration
+            narration={step.narration}
+            fileId={step.fileId}
+            startLine={step.startLine}
+            endLine={step.endLine}
+            className="guided-player-narration"
+          />
           {step.payload !== undefined && index < last ? (
             <p className="mt-1.5 text-[11px] text-[var(--ink-secondary)]">
               <span className="eyebrow mr-1.5">hands off</span>
@@ -317,7 +316,7 @@ export function DemoPlayer({
             </button>
           ) : null}
         </footer>
-      </section>
+      </GuidedPlayerSection>
     </>
   );
 }

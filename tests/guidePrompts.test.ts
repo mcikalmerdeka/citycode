@@ -20,7 +20,13 @@ vi.mock("../lib/llm/client", () => ({
   getLlmClient: llm.getLlmClient,
 }));
 
-import { designWorkflow, generateRepoGuide, traceWorkflow } from "../lib/llm/guidePrompts";
+import {
+  buildAskUserPrompt,
+  buildGuideUserPrompt,
+  designWorkflow,
+  generateRepoGuide,
+  traceWorkflow,
+} from "../lib/llm/guidePrompts";
 
 function graph(): CodeGraph {
   return {
@@ -66,6 +72,18 @@ const DEMO_REPLY = {
 beforeEach(() => {
   llm.getLlmClient.mockImplementation((modelId: string) => ({ client: llm.client, model: modelId }));
   llm.create.mockReset();
+});
+
+describe("explicit guide provenance", () => {
+  it("does not label a constant-only full graph as summarized", () => {
+    expect(buildGuideUserPrompt(graph(), keyFiles, { skim: false })).not.toContain("summarized mode");
+    expect(buildAskUserPrompt(graph(), "How does it work?", { skim: false })).not.toContain("summarized mode");
+  });
+
+  it("labels an explicit skim build as summarized", () => {
+    expect(buildGuideUserPrompt(graph(), keyFiles, { skim: true })).toContain("summarized mode");
+    expect(buildAskUserPrompt(graph(), "How does it work?", { skim: true })).toContain("summarized mode");
+  });
 });
 
 describe("Repo Guidance model selection (guidePrompts)", () => {

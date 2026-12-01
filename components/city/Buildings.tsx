@@ -11,10 +11,10 @@
  * Rules preserved from the previous renderer:
  * - Compare status NEVER recolors walls — it tints roofs (via compareAccent)
  *   plus a thin base ring for construction/rubble.
- * - Hover: warm brightness lift; selection: pulsing warm emissive overlay.
+ * - Hover: warm brightness lift; selection: non-occluding outline/base pulse.
  * - Fresh buildings rise from foundation height once over RISE_DURATION.
- * - LOD: past LOD_DETAIL_THRESHOLD the window shader switches off; past
- *   LOD_SHADOW_THRESHOLD buildings no longer cast shadows.
+ * - LOD: full detail through 400 buildings, reduced through 900, minimal
+ *   above 900; picking, selection, compare, and guided flow never degrade.
  */
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -28,6 +28,7 @@ import type { NodeChange, NodeStatus } from "@/lib/diff/apply";
 import { BUILDING_COLORS, COMPARE_ACCENTS } from "@/lib/city/theme";
 import { useCityStore } from "@/lib/store";
 import { compareAccent, roofRidgeOrientation } from "./compareAccent";
+import { sceneDetailTier } from "./detailTier";
 import {
   CAP_OVERHANG,
   ROOF_OVERHANG,
@@ -35,17 +36,20 @@ import {
   buildHipGeometry,
   buildSlabGeometry,
   buildVariantGeometries,
-  hashCode,
+  deriveArchitecturalDetails,
   injectWindows,
   roofColorFor,
   roofKindFor,
   roofRiseFor,
+  updateWindowUniforms,
   variantFor,
   wallColorFor,
+  type DetailBox,
   type EnvParams,
   type RoofKind,
   type Variant,
 } from "./buildingStyle";
+import { HoverLabel, SelectionIndicator } from "./SelectionIndicator";
 
 export type { EnvParams } from "./buildingStyle";
 
@@ -60,8 +64,7 @@ const DEFAULT_ENV: EnvParams = {
 };
 
 const HOVER_EMISSIVE = "#f5ead6";
-const SELECTED_EMISSIVE = "#e4a33c";
-const SELECTION_SCALE = 1.02;
+const HOVER_SCALE = 1.02;
 
 /**
  * Compare-status accents for the base ring. Exported because FileTree.tsx
@@ -77,25 +80,10 @@ export const STATUS_COLORS: Record<NodeStatus, string> = {
 };
 
 const FOUNDATION_H = 0.9;
-const LOD_DETAIL_THRESHOLD = 400;
-const LOD_SHADOW_THRESHOLD = 900;
 const RISE_DURATION = 1.5;
-const PULSE_SPEED = 2.4;
-const PULSE_AMPLITUDE = 0.3;
-const PULSE_BASE = 0.55;
+const WINDOW_ENV_DAMPING = 4;
 
 const ROOF_KINDS: readonly RoofKind[] = ["gable", "hip", "flat"];
-
-/** A box-shaped detail instance (chimney, solar panel, awning). */
-interface DetailBox {
-  x: number;
-  y: number;
-  z: number;
-  w: number;
-  h: number;
-  d: number;
-  color: string;
-}
 
 interface RoofInstance {
   fileId: string;
@@ -143,76 +131,6 @@ function composeRoofMatrix(roof: RoofInstance, y: number): void {
   );
 }
 
-/** Pure derivation of every roof-level detail box for the current city. */
-function deriveDetails(
-  buildings: Building[],
-  changes: Map<string, NodeChange> | undefined,
-): { chimneys: DetailBox[]; solar: DetailBox[]; awnings: DetailBox[] } {
-  const chimneys: DetailBox[] = [];
-  const solar: DetailBox[] = [];
-  const awnings: DetailBox[] = [];
-  for (const b of buildings) {
-    if (changes?.get(b.fileId)?.status === "foundation") continue;
-    const hash = hashCode(b.fileId);
-    const kind = roofKindFor(b);
-    const rise = roofRiseFor(b);
-    const min = Math.min(b.w, b.d);
-    if (kind === "flat") {
-      // Solar array on most tower roofs, offset toward one corner.
-      if (hash % 4 !== 0) {
-        solar.push({
-          x: b.x - b.w * 0.12,
-          y: b.h + rise,
-          z: b.z + b.d * 0.1,
-          w: b.w * 0.5,
-          h: 0.22,
-          d: b.d * 0.42,
-          color: BUILDING_COLORS.solarPanel,
-        });
-      }
-      // Stair/lift housing box.
-      chimneys.push({
-        x: b.x + b.w * 0.28,
-        y: b.h + rise,
-        z: b.z - b.d * 0.26,
-        w: min * 0.2,
-        h: 1.1,
-        d: min * 0.2,
-        color: BUILDING_COLORS.towerRoof,
-      });
-      continue;
-    }
-    if (hash % 9 < 4) {
-      const rotate = roofRidgeOrientation(b.fileId) === "z";
-      const along = (((hash >>> 5) % 100) / 100 - 0.5) * 0.6;
-      const ridge = rotate ? b.d : b.w;
-      const side = min * (0.1 + ((hash >>> 7) % 10) / 250);
-      chimneys.push({
-        x: b.x + (rotate ? 0 : along * ridge * 0.5),
-        y: b.h + rise * 0.35,
-        z: b.z + (rotate ? along * ridge * 0.5 : 0),
-        w: side,
-        h: Math.min(2.6, rise * 0.9 + 0.6),
-        d: side,
-        color: BUILDING_COLORS.redbrick,
-      });
-    }
-    // Townhouses get a colored shop awning wrapping the ground floor.
-    if (variantFor(b) === 1 && b.h > 3) {
-      awnings.push({
-        x: b.x,
-        y: 1.15,
-        z: b.z,
-        w: b.w * 1.07,
-        h: 0.32,
-        d: b.d * 1.07,
-        color: roofColorFor(b),
-      });
-    }
-  }
-  return { chimneys, solar, awnings };
-}
-
 export function Buildings({
   buildings,
   changes,
@@ -226,11 +144,13 @@ export function Buildings({
   const env = envParams ?? DEFAULT_ENV;
   const select = useCityStore((state) => state.select);
   const selectedId = useCityStore((state) => state.selectedId);
+  const hoveredId = useCityStore((state) => state.hoveredId);
   const setHovered = useCityStore((state) => state.setHovered);
   const requestFocus = useCityStore((state) => state.requestFocus);
 
-  const detailed = buildings.length <= LOD_DETAIL_THRESHOLD;
-  const castShadow = buildings.length <= LOD_SHADOW_THRESHOLD;
+  const detailTier = sceneDetailTier(buildings.length);
+  const detailed = detailTier === "full";
+  const castShadow = detailTier !== "minimal";
 
   const heightFor = useCallback(
     (building: Building): number =>
@@ -245,6 +165,7 @@ export function Buildings({
     [buildings],
   );
   const selected = selectedId === null ? null : (byId.get(selectedId) ?? null);
+  const hovered = hoveredId === null ? null : (byId.get(hoveredId) ?? null);
 
   const groups = useMemo<[Building[], Building[], Building[]]>(() => {
     const result: [Building[], Building[], Building[]] = [[], [], []];
@@ -293,7 +214,13 @@ export function Buildings({
     // compareMode is read via getState(); a mode switch re-renders the scene.
   }, [buildings, changes, heightFor]);
 
-  const details = useMemo(() => deriveDetails(buildings, changes), [buildings, changes]);
+  const details = useMemo(() => {
+    const foundationIds = new Set<string>();
+    for (const building of buildings) {
+      if (changes?.get(building.fileId)?.status === "foundation") foundationIds.add(building.fileId);
+    }
+    return deriveArchitecturalDetails(buildings, foundationIds);
+  }, [buildings, changes]);
 
   const riseAnims = useMemo<RiseAnim[]>(() => {
     const anims: RiseAnim[] = [];
@@ -308,6 +235,8 @@ export function Buildings({
 
   const groupRefs = useRef<(THREE.InstancedMesh | null)[]>([null, null, null]);
   const roofRefs = useRef<Record<RoofKind, THREE.InstancedMesh | null>>({ gable: null, hip: null, flat: null });
+  const windowShaders = useRef<(THREE.WebGLProgramParametersWithUniforms | null)[]>([null, null, null]);
+  const windowEnv = useRef<EnvParams>({ ...env });
   const setRoofMesh = useCallback((kind: RoofKind, mesh: THREE.InstancedMesh | null) => {
     roofRefs.current[kind] = mesh;
   }, []);
@@ -318,9 +247,16 @@ export function Buildings({
   }, []);
 
   const hoverRef = useRef<THREE.Mesh>(null);
-  const selectionMaterialRef = useRef<THREE.MeshStandardMaterial>(null);
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, delta) => {
+    const environmentMix = reducedMotion.current ? 1 : 1 - Math.exp(-WINDOW_ENV_DAMPING * delta);
+    for (const key of Object.keys(windowEnv.current) as (keyof EnvParams)[]) {
+      windowEnv.current[key] = THREE.MathUtils.lerp(windowEnv.current[key], env[key], environmentMix);
+    }
+    for (const shader of windowShaders.current) {
+      if (shader !== null) updateWindowUniforms(shader.uniforms, windowEnv.current);
+    }
+
     if (riseAnims.length > 0 && !reducedMotion.current) {
       if (riseStart.current === null) riseStart.current = clock.elapsedTime;
       const t = clock.elapsedTime - riseStart.current;
@@ -356,16 +292,11 @@ export function Buildings({
       if (hovered === undefined) {
         hoverMesh.visible = false;
       } else {
-        const h = heightFor(hovered) * SELECTION_SCALE;
+        const h = heightFor(hovered) * HOVER_SCALE;
         hoverMesh.visible = true;
         hoverMesh.position.set(hovered.x, h / 2, hovered.z);
-        hoverMesh.scale.set(hovered.w * SELECTION_SCALE, h, hovered.d * SELECTION_SCALE);
+        hoverMesh.scale.set(hovered.w * HOVER_SCALE, h, hovered.d * HOVER_SCALE);
       }
-    }
-
-    if (!reducedMotion.current && selectionMaterialRef.current !== null) {
-      const wave = Math.sin(clock.elapsedTime * PULSE_SPEED);
-      selectionMaterialRef.current.emissiveIntensity = PULSE_BASE + PULSE_AMPLITUDE * wave;
     }
   });
 
@@ -387,7 +318,10 @@ export function Buildings({
             <meshStandardMaterial
               roughness={0.88}
               metalness={0}
-              onBeforeCompile={detailed ? (shader) => injectWindows(shader, env) : undefined}
+              onBeforeCompile={detailed ? (shader) => {
+                windowShaders.current[variant] = shader;
+                injectWindows(shader, env);
+              } : undefined}
             />
             {list.map((building) => (
               <Instance
@@ -431,6 +365,13 @@ export function Buildings({
       <DetailMesh boxes={details.chimneys} geometry={slabGeometry} castShadow={castShadow} roughness={0.9} />
       <DetailMesh boxes={details.solar} geometry={slabGeometry} castShadow={false} roughness={0.35} metalness={0.3} />
       <DetailMesh boxes={details.awnings} geometry={slabGeometry} castShadow={castShadow} roughness={0.8} />
+      {detailed ? (
+        <>
+          <DetailMesh boxes={details.entrances} geometry={slabGeometry} castShadow={false} roughness={0.72} />
+          <DetailMesh boxes={details.balconies} geometry={slabGeometry} castShadow={castShadow} roughness={0.82} />
+          <DetailMesh boxes={details.cornices} geometry={slabGeometry} castShadow={castShadow} roughness={0.86} />
+        </>
+      ) : null}
 
       {buildings.map((building) => {
         const status = changes?.get(building.fileId)?.status;
@@ -463,26 +404,16 @@ export function Buildings({
         <Outlines thickness={0.03} color="#f0e8da" opacity={0.9} transparent />
       </mesh>
 
-      {selected && (
-        <mesh
-          position={[selected.x, (heightFor(selected) * SELECTION_SCALE) / 2, selected.z]}
-          scale={[
-            selected.w * SELECTION_SCALE,
-            heightFor(selected) * SELECTION_SCALE,
-            selected.d * SELECTION_SCALE,
-          ]}
-        >
-          <boxGeometry />
-          <meshStandardMaterial
-            ref={selectionMaterialRef}
-            color={BUILDING_COLORS.wallCream}
-            emissive={SELECTED_EMISSIVE}
-            emissiveIntensity={PULSE_BASE}
-            roughness={0.92}
-            metalness={0}
-          />
-        </mesh>
-      )}
+      {selected ? (
+        <SelectionIndicator
+          building={{ ...selected, h: heightFor(selected) }}
+          hovered={hoveredId === selected.fileId}
+          detailed={detailed}
+        />
+      ) : null}
+      {hovered && hovered.fileId !== selected?.fileId ? (
+        <HoverLabel building={{ ...hovered, h: heightFor(hovered) }} detailed={detailed} />
+      ) : null}
     </group>
   );
 }

@@ -27,11 +27,11 @@ function isExplainResponse(value: unknown): value is ExplainResponse {
   );
 }
 
-async function fetchExplanation(repoKey: string, fileId: string): Promise<ExplainResponse> {
+async function fetchExplanation(repoKey: string, analysisId: string, fileId: string): Promise<ExplainResponse> {
   const response = await fetch("/api/explain", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ repoKey, fileId }),
+    body: JSON.stringify({ repoKey, analysisId, fileId }),
   });
   const body: unknown = await response.json().catch(() => null);
   if (response.ok && isExplainResponse(body)) {
@@ -43,10 +43,10 @@ async function fetchExplanation(repoKey: string, fileId: string): Promise<Explai
   throw new Error(`Explain request failed (${response.status})`);
 }
 
-export function ExplainPanel({ repoKey, fileId }: { repoKey: string; fileId: string }) {
+export function ExplainPanel({ repoKey, analysisId, fileId }: { repoKey: string; analysisId: string; fileId: string }) {
   const query = useQuery({
-    queryKey: ["explain", repoKey, fileId],
-    queryFn: () => fetchExplanation(repoKey, fileId),
+    queryKey: ["explain", analysisId, fileId],
+    queryFn: () => fetchExplanation(repoKey, analysisId, fileId),
     staleTime: Infinity, // same session + same file → reuse without refetch
     retry: false,
   });

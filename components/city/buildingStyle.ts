@@ -8,9 +8,11 @@
  */
 
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 import type { Building } from "@/lib/city/layout";
 import { BUILDING_COLORS } from "@/lib/city/theme";
+import { roofRidgeOrientation } from "./compareAccent";
 
 /** Scene environment uniforms consumed by the window/wall shader. */
 export interface EnvParams {
@@ -51,17 +53,32 @@ export function roofKindFor(building: Building): RoofKind {
   return (hashCode(building.fileId) >>> 4) % 3 === 0 ? "hip" : "gable";
 }
 
+function anchoredBox(width: number, height: number, depth: number, baseY = 0): THREE.BoxGeometry {
+  return new THREE.BoxGeometry(width, height, depth).translate(0, baseY + height / 2, 0);
+}
+
+function mergedBoxes(boxes: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const merged = mergeGeometries(boxes, false);
+  boxes.forEach((box) => box.dispose());
+  if (merged === null) throw new Error("CityCode: incompatible architectural box geometry");
+  return merged;
+}
+
 /**
  * Normalized wall geometries: footprint 1×1 centered, base y=0, height 1 —
- * instance scale [w, h, d] maps them onto the layout.
+ * instance scale [w, h, d] maps them onto the layout. Plinths and setbacks
+ * stay inside that normalized envelope and never alter layout metrics.
  */
 export function buildVariantGeometries(): [
   THREE.BufferGeometry,
   THREE.BufferGeometry,
   THREE.BufferGeometry,
 ] {
-  const box = (): THREE.BufferGeometry => new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  return [box(), box(), box()];
+  return [
+    anchoredBox(1, 1, 1),
+    mergedBoxes([anchoredBox(1.04, 0.08, 1.04), anchoredBox(1, 0.92, 1, 0.08)]),
+    mergedBoxes([anchoredBox(1, 0.68, 1), anchoredBox(0.74, 0.32, 0.74, 0.68)]),
+  ];
 }
 
 /** Gable prism: unit footprint, base y=0, apex y=1, ridge along local X. */
@@ -128,6 +145,152 @@ export const ROOF_OVERHANG = 1.08;
 /** Parapet cap overhang on flat-roofed towers. */
 export const CAP_OVERHANG = 1.03;
 
+/** One base-anchored, axis-aligned architectural detail instance. */
+export interface DetailBox {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  h: number;
+  d: number;
+  color: string;
+}
+
+export interface ArchitecturalDetails {
+  chimneys: DetailBox[];
+  solar: DetailBox[];
+  awnings: DetailBox[];
+  entrances: DetailBox[];
+  balconies: DetailBox[];
+  cornices: DetailBox[];
+}
+
+function appendRoofDetails(building: Building, details: ArchitecturalDetails): void {
+  const hash = hashCode(building.fileId);
+  const kind = roofKindFor(building);
+  const rise = roofRiseFor(building);
+  const min = Math.min(building.w, building.d);
+  if (kind === "flat") {
+    if (hash % 4 !== 0) {
+      details.solar.push({
+        x: building.x - building.w * 0.12,
+        y: building.h + rise,
+        z: building.z + building.d * 0.1,
+        w: building.w * 0.5,
+        h: 0.22,
+        d: building.d * 0.42,
+        color: BUILDING_COLORS.solarPanel,
+      });
+    }
+    details.chimneys.push({
+      x: building.x + building.w * 0.28,
+      y: building.h + rise,
+      z: building.z - building.d * 0.26,
+      w: min * 0.2,
+      h: 1.1,
+      d: min * 0.2,
+      color: BUILDING_COLORS.towerRoof,
+    });
+    return;
+  }
+  if (hash % 9 < 4) {
+    const rotate = roofRidgeOrientation(building.fileId) === "z";
+    const along = (((hash >>> 5) % 100) / 100 - 0.5) * 0.6;
+    const ridge = rotate ? building.d : building.w;
+    const side = min * (0.1 + ((hash >>> 7) % 10) / 250);
+    details.chimneys.push({
+      x: building.x + (rotate ? 0 : along * ridge * 0.5),
+      y: building.h + rise * 0.35,
+      z: building.z + (rotate ? along * ridge * 0.5 : 0),
+      w: side,
+      h: Math.min(2.6, rise * 0.9 + 0.6),
+      d: side,
+      color: BUILDING_COLORS.redbrick,
+    });
+  }
+}
+
+function appendFacadeDetails(building: Building, details: ArchitecturalDetails): void {
+  const hash = hashCode(building.fileId);
+  details.entrances.push({
+    x: building.x,
+    y: 0.04,
+    z: building.z + building.d / 2 + 0.03,
+    w: THREE.MathUtils.clamp(building.w * 0.16, 0.45, 1.3),
+    h: THREE.MathUtils.clamp(building.h * 0.18, 0.8, 2.2),
+    d: 0.12,
+    color: BUILDING_COLORS.windowGlass,
+  });
+  details.cornices.push({
+    x: building.x,
+    y: Math.max(0, building.h - 0.18),
+    z: building.z,
+    w: building.w * 1.03,
+    h: 0.16,
+    d: building.d * 1.03,
+    color: BUILDING_COLORS.trim,
+  });
+  if (variantFor(building) === 1 && building.h > 3) {
+    details.awnings.push({
+      x: building.x,
+      y: 1.15,
+      z: building.z,
+      w: building.w * 1.07,
+      h: 0.32,
+      d: building.d * 1.07,
+      color: roofColorFor(building),
+    });
+  }
+  if (building.h >= 8 && hash % 3 === 0) {
+    details.balconies.push({
+      x: building.x,
+      y: Math.min(building.h * 0.55, building.h - 1),
+      z: building.z + building.d / 2 + 0.25,
+      w: THREE.MathUtils.clamp(building.w * 0.45, 1, 3),
+      h: 0.18,
+      d: 0.65,
+      color: BUILDING_COLORS.trim,
+    });
+  }
+}
+
+/** Deterministic facade/roof details; foundations and tiny footprints stay bare. */
+export function deriveArchitecturalDetails(
+  buildings: readonly Building[],
+  foundationIds: ReadonlySet<string>,
+): ArchitecturalDetails {
+  const details: ArchitecturalDetails = {
+    chimneys: [], solar: [], awnings: [], entrances: [], balconies: [], cornices: [],
+  };
+  for (const building of buildings) {
+    const values = [building.x, building.z, building.w, building.d, building.h];
+    if (foundationIds.has(building.fileId) || !values.every(Number.isFinite)) continue;
+    if (building.h < 0.5 || Math.min(building.w, building.d) < 0.75) continue;
+    appendRoofDetails(building, details);
+    appendFacadeDetails(building, details);
+  }
+  return details;
+}
+
+/** Update the already-compiled wall uniforms without rebuilding the material. */
+export function updateWindowUniforms(
+  uniforms: Record<string, { value: unknown }>,
+  env: EnvParams,
+): void {
+  const values = {
+    cityNight: env.night,
+    cityDusk: env.dusk,
+    cityLightsOn: env.lightsOn,
+    cityRain: env.rain,
+    cityCloud: env.cloud,
+    cityWet: env.wet,
+  } as const;
+  for (const [name, value] of Object.entries(values)) {
+    const uniform = uniforms[name];
+    if (uniform !== undefined) uniform.value = value;
+  }
+}
+
 /**
  * Procedural windows + environment response, injected into the shared wall
  * material via onBeforeCompile. Regular storybook rows of dark glass with a
@@ -138,12 +301,7 @@ export function injectWindows(
   shader: THREE.WebGLProgramParametersWithUniforms,
   env: EnvParams,
 ): void {
-  shader.uniforms.cityNight = { value: env.night };
-  shader.uniforms.cityDusk = { value: env.dusk };
-  shader.uniforms.cityLightsOn = { value: env.lightsOn };
-  shader.uniforms.cityRain = { value: env.rain };
-  shader.uniforms.cityCloud = { value: env.cloud };
-  shader.uniforms.cityWet = { value: env.wet };
+  updateWindowUniforms(shader.uniforms, env);
 
   const glass = new THREE.Color(BUILDING_COLORS.windowGlass);
   const frame = new THREE.Color(BUILDING_COLORS.windowFrame);

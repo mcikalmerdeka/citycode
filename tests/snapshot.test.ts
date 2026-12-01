@@ -29,6 +29,7 @@ import { cleanup, initRepo, makeTempDir, writeFiles } from "./helpers/fixtures";
 
 const dirs: string[] = [];
 const snapshotFiles: string[] = [];
+const ANALYSIS_ID = "a".repeat(64);
 
 afterEach(() => {
   for (const dir of dirs) {
@@ -70,11 +71,12 @@ describe("snapshotFileName", () => {
 });
 
 describe("compareSummarySlot", () => {
-  it("slots by mode and state id", () => {
-    expect(compareSummarySlot("prev", "abc")).toBe("prev:abc");
-    expect(compareSummarySlot("prev", undefined)).toBe("prev:none");
-    expect(compareSummarySlot("workdir", "hash1")).toBe("workdir:hash1");
-    expect(compareSummarySlot("workdir", "hash1")).not.toBe(compareSummarySlot("prev", "hash1"));
+  it("slots by mode and full change identity", () => {
+    const prevId = "a".repeat(64);
+    const workdirId = "b".repeat(64);
+    expect(compareSummarySlot("prev", prevId)).toBe(`prev:${prevId}`);
+    expect(compareSummarySlot("workdir", workdirId)).toBe(`workdir:${workdirId}`);
+    expect(compareSummarySlot("workdir", workdirId)).not.toBe(compareSummarySlot("prev", workdirId));
   });
 });
 
@@ -85,6 +87,7 @@ describe("compareSummarySlot", () => {
 function minimalSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
   return {
     version: SNAPSHOT_VERSION,
+    analysisId: ANALYSIS_ID,
     source: "local",
     repoPathOrUrl: "E:/repos/demo",
     stateFingerprint: "fingerprint",
@@ -108,6 +111,8 @@ describe("isSnapshot guard", () => {
     expect(isSnapshot(null)).toBe(false);
     expect(isSnapshot("not an object")).toBe(false);
     expect(isSnapshot(minimalSnapshot({ version: 99 }))).toBe(false);
+    expect(isSnapshot(minimalSnapshot({ version: 2 }))).toBe(false);
+    expect(isSnapshot(minimalSnapshot({ analysisId: "not-a-revision" }))).toBe(false);
     expect(isSnapshot(minimalSnapshot({ version: undefined as unknown as number }))).toBe(false);
     expect(isSnapshot(minimalSnapshot({ source: "svn" as Snapshot["source"] }))).toBe(false);
     expect(isSnapshot(minimalSnapshot({ stateFingerprint: undefined }))).toBe(false);
@@ -286,8 +291,9 @@ describe("loadSnapshotGuide — per-model persistence", () => {
       headSha,
     );
 
-    expect(loadSnapshotGuide(repoKey, headSha, "claude-haiku-5-5")?.identity).toBe("haiku wrote this");
-    expect(loadSnapshotGuide(repoKey, headSha, DEFAULT_LLM_MODEL)?.identity).toBe("luna wrote this");
+    expect(loadSnapshotGuide(repoKey, headSha, "claude-haiku-5-5", ANALYSIS_ID)?.identity).toBe("haiku wrote this");
+    expect(loadSnapshotGuide(repoKey, headSha, DEFAULT_LLM_MODEL, ANALYSIS_ID)?.identity).toBe("luna wrote this");
+    expect(loadSnapshotGuide(repoKey, headSha, DEFAULT_LLM_MODEL, "b".repeat(64))).toBeUndefined();
   });
 
   it("the legacy single slot serves the default model (stamped on the way out), never another model", () => {
@@ -298,10 +304,10 @@ describe("loadSnapshotGuide — per-model persistence", () => {
 
     saveSnapshot(minimalSnapshot({ repoGuide: guide("pre-selection guide") }), repoKey, headSha);
 
-    const legacy = loadSnapshotGuide(repoKey, headSha, DEFAULT_LLM_MODEL);
+    const legacy = loadSnapshotGuide(repoKey, headSha, DEFAULT_LLM_MODEL, ANALYSIS_ID);
     expect(legacy?.identity).toBe("pre-selection guide");
     expect(legacy?.model).toBe(DEFAULT_LLM_MODEL); // normalized so caches stay consistent
-    expect(loadSnapshotGuide(repoKey, headSha, "claude-haiku-5-5")).toBeUndefined();
+    expect(loadSnapshotGuide(repoKey, headSha, "claude-haiku-5-5", ANALYSIS_ID)).toBeUndefined();
   });
 
   it("drops malformed per-model entries without losing the valid ones", () => {

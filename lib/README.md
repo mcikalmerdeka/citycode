@@ -1,103 +1,57 @@
-# lib/ — core application logic (see project-description/citycode-tech-stack-v2.md §9)
-#
-# Each subfolder maps to one layer of the pipeline:
-#
-#   git/     simple-git wrappers. Implemented: local.ts (deterministic .ts/.tsx
-#            folder walk skipping node_modules/.git/.next/dist/build/
-#            .citycode-cache; git repo detection + HEAD sha via simple-git),
-#            url.ts    (Phase 3) GitHub URL validation/normalization — only
-#                      https://github.com/<owner>/<repo> (+ .git / trailing slash /
-#                      www.); everything else rejected for v1,
-#                      clone.ts  (Phase 3) shallow clone (--depth 1 --single-branch) into
-#                      .citycode-cache/clones/<owner>/<repo>; destination wiped
-#                      first so re-imports get fresh HEAD; best-effort stale-clone
-#                      sweep (>24h); all failures → one fixed readable error.
-#                      Phase 6 additions: parseLsRemoteHead / resolveRemoteHead
-#                      (one ls-remote round-trip for snapshot freshness) and
-#                      readCloneHeadSha (intact-clone detection).
-#   parser/  web-tree-sitter parsing → the shared graph model. Implemented:
-#            sitter.ts     WASM init singleton; grammars load from each grammar
-#                          package's OWN prebuild
-#                          (node_modules/tree-sitter-{typescript,python}/
-#                          tree-sitter-*.wasm) — NOT tree-sitter-wasms, whose
-#                          2023-era builds fail to load in web-tree-sitter@0.27
-#                          (Phase 0 Spike A finding). Languages: typescript,
-#                          tsx, python.
-#            extract.ts    file → functions + import statements (TS/TSX and —
-#                          since the Python phase — also `import a.b` /
-#                          `from a.b import x` / relative dots),
-#            resolve.ts    TS: ./../ imports → intra-repo edges (bare/alias
-#                          never edges). PY: absolute imports anchored at the
-#                          repo root (dotted paths walked longest-prefix-first:
-#                          a/b/c.py → a/b/c/__init__.py → a/b.py …), relative
-#                          imports from the importer's package (one level per
-#                          leading dot), unknown absolute modules → external
-#                          (third-party), unknown relative → unresolved.
-#            buildGraph.ts folder → CodeGraph (deterministic, byte-identical
-#                          JSON). Phase 7: carries MAX_PARSE_FILES (1500) /
-#                          MAX_TOTAL_LOC (400k) size cutoffs + BuildGraphOptions
-#                          { skim?, maxParseFiles?, maxTotalLoc?, onProgress? }
-#                          (the number overrides exist for tests only); above
-#                          the cutoff without skim → SkimRequiredError, which
-#                          the analyze route catches to auto-retry as a skim
-#                          build. isSkimResult() detects the skim graph shape
-#                          (files with no functions, zero edges). Skim = cheap
-#                          fs reads only — per-file LOC, no tree-sitter parse,
-#                          no functions, no edges; a "(repo)" warning explains
-#                          the summarized city. Input-root fs errors map to
-#                          fixed readable messages (ENOENT → "does not exist",
-#                          EACCES/EPERM → "permission denied", ENAMETOOLONG →
-#                          "path is too long", ENOTDIR → "not a folder"); a
-#                          leading UTF-8 BOM is stripped before parse.
-#   progress.ts (Phase 7, top-level lib/) — the NDJSON stream contract for
-#            /api/analyze stage feedback: coarse progress lines
-#            {"type":"progress","stage":…,"detail"?} (cloning/walking/parsing
-#            "<N> files"/layout/saving/loading-snapshot), then
-#            {"type":"result",…} or {"type":"error","error"} as the terminal
-#            line (streamed runs keep HTTP 200). Streaming is negotiated per
-#            request by the Accept header (NDJSON_ACCEPT =
-#            application/x-ndjson); requests without it keep the original
-#            single-JSON response byte-for-byte. Also exports the client-side
-#            line reader/parser used by ImportForm.
-#   city/    graph model → city layout. Implemented: layout.ts — CityLayout
-#            types (Building/District/Road) + computeCityLayout(): deterministic
-#            squarified treemap (Bruls et al. 2000), total-order sorted (area
-#            desc, key asc), root rect 4:3 centered on origin, footprint
-#            ∝ LOC with a √fnCount aspect nod clamped into the cell, height =
-#            max(0.5, loc·heightPerLoc), roads = one per edge at building
-#            centers. Consumed by components/city/ (R3F scene) via
-#            /api/analyze; persisted by Phase 6 snapshots.
-#   llm/     (Phase 3) Implemented: client.ts — one shared OpenAI SDK instance
-#            against the standard OpenAI endpoint (OPENAI_API_KEY; model
-#            gpt-6-luna @ reasoning_effort "medium", pinned in code); missing
-#            key → LlmConfigError, which /api/explain maps to a readable 503
-#            (city stays usable). prompts.ts — explain prompt builders + the
-#            explainFile() chat call (lists capped, no raw file contents).
-#            graphCache.ts — in-memory graph store (filled by /api/analyze,
-#            keyed repoKey = source:repoPath via lib/repoKey.ts) + summary
-#            cache keyed (repoKey, headSha, fileId) → one LLM call per file
-#            ever. Phase 6 persists summaries into snapshots (and reads them
-#            back before any LLM call), so reloads are LLM-free.
-#   snapshot/ (Phase 6) The persistence layer — one JSON file per analyzed
-#            repo state under .citycode-cache/snapshots/. schema.ts: the
-#            versioned Snapshot shape (graph + layout + warnings + per-file
-#            llmSummaries stamped with (size, mtimeMs) + compareSummaries
-#            slots "prev:<sha>"/"workdir:<workdirHash>") + isSnapshot guard.
-#            key.ts: filename = local/github-<sha256(repoKey|headSha)[:16]>;
-#            mode is deliberately not a file-key component (compares reuse
-#            the static snapshot's graph+layout and recompute only diffs).
-#            fingerprint.ts: stat-walk state fingerprint for local repos
-#            (same skip list/allowlist as the walker; no contents read) —
-#            catches uncommitted edits that never move HEAD. save.ts:
-#            atomic temp→rename writes, 7-day stale sweep (best-effort),
-#            carryOverSummaries (untouched files keep explanations across
-#            rebuilds). load.ts: fail-soft reads — missing/truncated/
-#            wrong-version files are cache misses, never errors.
-#
-# types.ts holds the shared graph model (CodeGraph/FileNode/SymbolDef/
-# ImportEdge) imported by every layer — static view and both compare modes
-# render from the same shape. Languages: TypeScript/TSX + Python (the
-# plan's "second language" stretch item, delivered early by user request —
-# canvas-copilot being a Python repo was the trigger). Arrow-function consts,
-# dynamic imports, and tsconfig aliases are not captured (TS scope); Python
-# stray-package resolution is root-anchored only.
+# `lib/` — core application logic
+
+The modules are arranged by pipeline responsibility. Browser-safe contracts never import server-only filesystem, git, parser, or LLM code.
+
+## `analysis/`
+
+- `contracts.ts` defines and structurally guards analyze/source requests and responses. It also provides checked plain-JSON and NDJSON analyze clients shared by import, compare, and the session hook.
+- `identity.ts` derives 64-hex `analysisId` and `changeId` values. Analysis identity covers repository identity, HEAD, source-state fingerprint, explicit full/skim mode, and the analysis-model version. Workdir change identity includes actual diff/untracked content.
+- `record.ts` is the server-side revision-record boundary used for cold builds and snapshot rehydration.
+- `requestGate.ts` owns monotonically increasing browser request IDs and `AbortController` lifecycle. Only the current non-cancelled request may apply progress or a result.
+
+`repoKey` identifies a repository location; it is not sufficient for derived data. Explanations use analysis/file identity, guides use analysis/model, workflows use analysis/model/workflow, and compare summaries use analysis/change identity.
+
+## `source/`
+
+`reader.ts` resolves source only through a server-held analysis record and an exact graph file ID. Clients never submit filesystem paths. The reader rejects traversal-shaped/unknown IDs, nonregular files, oversized files, unreadable files, and stale local `(size, mtimeMs)` metadata.
+
+Ranges contain at most 400 lines and files at most 600,000 bytes. Literal case-insensitive search reports 1-based JavaScript UTF-16 columns, counts all matching lines, and returns at most 100 detailed matches with `hasMore`. Returned lines preserve their content; because the DTO has no per-line EOL field, client copy joins lines with LF.
+
+## `git/`
+
+- `local.ts` performs deterministic `.ts`/`.tsx`/`.py` discovery, repository detection, and HEAD lookup.
+- `url.ts` and `clone.ts` validate GitHub URLs and maintain shallow local clones.
+- `diff.ts` reads commit comparisons.
+- `workdir.ts` combines staged, unstaged, and untracked changes. Its content identity hashes status, the full tracked patch, and sorted untracked regular-file content, so repeated edits change `changeId` even when porcelain status is unchanged.
+
+## `parser/`
+
+`sitter.ts`, `extract.ts`, and `resolve.ts` implement the existing tree-sitter parser and deterministic import resolution. Supported source remains TypeScript, TSX, and Python; aliases and new languages are outside the current scope.
+
+`buildGraph.ts` returns `{ graph, warnings, skim }` and accepts bounded progress/cancellation options. File-count and LOC overflow both raise `SkimRequiredError`; the analyze pipeline retries in explicit skim mode. Explicit skim does not reapply the incompatible full-parse LOC ceiling. Full constant-only or assignment-only files remain `skim: false`; provenance is never inferred from empty function/edge arrays.
+
+## `progress.ts`
+
+Defines the checked NDJSON contract for `/api/analyze`: cache check, clone/discovery, parsing, skim fallback, layout, save, snapshot load, terminal result, and readable/cancelled errors. Streaming is negotiated with `Accept: application/x-ndjson`; plain JSON remains supported. Processed/total counts appear only when known, and parser cancellation is best-effort between units.
+
+## `city/`
+
+`layout.ts` is the deterministic squarified-treemap boundary. Building position means folder structure, height means LOC, footprint retains its function-count relationship, and compare modes reuse the same layout. Theme modules contain DOM-safe palettes so file trees and scene materials share compare meanings without importing Three.js into DOM bundles.
+
+## `diff/`
+
+Classifies commit/workdir changes into the existing construction, fresh, foundation, rubble, moved, and blast-radius metaphors. Compare decoration never recomputes city layout.
+
+## `llm/` and `guidance/`
+
+Provider clients and prompt builders retain optional-LLM degradation and per-provider behavior. `graphCache.ts` stores current analysis records and revision-scoped derived entries; old revisions cannot satisfy current source, explanation, guide, workflow, or summary requests. Async LLM routes revalidate revision ownership after awaits.
+
+Guidance grounds model-produced file IDs/ranges against the parsed graph, then uses the shared source reader for later reads. Narration is not treated as verified call/data-flow proof. Guide and workflow caches remain model-specific.
+
+## `snapshot/`
+
+Snapshot schema version 3 persists revision-aware graph/layout/provenance and derived guidance under `.citycode-cache/snapshots/`. Older/invalid snapshots are cache misses. File keys remain repository/HEAD based for lookup, while derived entries require the matching `analysisId` or `changeId`. Writes are best-effort and atomic; corrupt reads never prevent a cold rebuild.
+
+## Shared types
+
+`types.ts` defines `CodeGraph`, `FileNode`, `SymbolDef`, and `ImportEdge`. Static and compare views intentionally consume the same graph/layout shape.

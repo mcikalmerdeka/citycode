@@ -1,30 +1,79 @@
 # CityCode
 
-CityCode turns a codebase into an interactive 3D city. Files are buildings (height = lines of code, footprint = function count), folders are districts laid out as a squarified treemap, and intra-repo imports are roads between buildings. Point it at a local folder or a GitHub URL and it renders the current state of the code, compares it against the previous commit or your uncommitted working-directory changes, and explains any file in plain English on click.
+CityCode turns a TypeScript/TSX or Python codebase into an interactive 3D city and a revision-safe source workbench. Files become buildings (height = lines of code, footprint = function count), folders become deterministic districts, and imports become dependency routes. Import a local folder or GitHub URL, inspect exact source, compare revisions, and follow optional AI-guided tours.
 
-Local-first and single-user: one Next.js app, no database, no cloud. Everything runs on your machine.
+Local-first and single-user: one Next.js app, no database, no account, and no source upload to a hosted CityCode service. Optional LLM features use the provider configured on your machine.
 
-## Features
+## Workbench
 
-- **Static view** — the repo as it sits now: buildings sized by lines of code, districts per folder, roads per import edge. Deterministic: the same repo always renders the identical city.
-- **Previous commit compare** (HEAD vs. HEAD~1) — modified files become construction sites with a rotating crane, deleted files become rubble, renames draw a cyan moved-marker line from the old spot to the new one, and everything that imports a changed file lights up in red (the blast radius). One LLM-generated plain-English summary of the commit appears alongside.
-- **About to commit compare** (HEAD vs. working directory) — the same treatment for uncommitted changes: modified, staged, untracked (rendered as freshly-poured foundations), renamed, and deleted files, with a change summary.
-- **Click-to-inspect** — click any building for its path, LOC, functions, importers and importees, plus a plain-English explanation of what the file does, generated once per file and cached.
-- **Repo Guidance** — an LLM-written onboarding guide that opens with *what you can do with the app*: pick a workflow and a guided demo plays in the city (see below).
-- **Instant snapshot reload** — every analyzed repo state is saved as a JSON snapshot; reopening it skips clone, parse and LLM calls entirely.
-- **Languages** — TypeScript/TSX and Python.
+The application is organized as one cohesive workspace rather than floating cards:
+
+- **Header** — repository/analysis status, Reanalyze, and Repo Guidance.
+- **Repository explorer** — source path, short HEAD, cached/skim provenance, real analysis stages, warnings, file search, and the file tree.
+- **City viewport** — deterministic city, statistics, world controls, legend, compare controls, and guided player.
+- **File workspace** — Code and Details tabs, compare counts/summary, exact source, file metadata, symbols, and explanations.
+
+The right panel resizes from 360–560px with pointer or keyboard controls. Below 1,100px it becomes a drawer; below 760px both repository and file panels become drawers. Dialogs contain and restore keyboard focus, and reduced-motion preferences are respected.
+
+## Analysis and snapshots
+
+- Cold imports report real milestones: cache check, clone/discovery, parsing, optional skim fallback, layout, and save. Parsing percentages appear only when real processed/total counts exist.
+- **Cancel** aborts the active browser request. Starting another analysis aborts and supersedes the previous one; only the latest non-cancelled request can apply a result.
+- A failed or cancelled reanalysis leaves the prior city usable. **Retry/Reanalyze** uses the latest request.
+- Successful states are saved as versioned JSON snapshots under `.citycode-cache/snapshots/` (gitignored). Snapshot hits display cached provenance and skip cloning/parsing.
+- `analysisId` identifies the exact source revision and full/skim mode. Source, explanations, guides, workflows, and compare data are scoped to that identity rather than just the repository path.
+- `changeId` identifies compare content. Workdir identity includes tracked patch content and untracked-file content, so repeated edits cannot reuse an obsolete summary.
+
+## Source workspace
+
+Select a building or file-tree row and open **Code**:
+
+- Full-file view with real 1-based line numbers, syntax colors, symbol filter/jump, go-to-line, and horizontal scrolling for long lines.
+- Literal, case-insensitive server-backed search with previous/next navigation. Detailed results are capped at the first 100 matches and labeled when bounded.
+- Source loads in bounded chunks of at most 400 lines. Unloaded gaps are explicit load controls; the viewer never fabricates lines or claims a partial file is complete.
+- **Copy loaded lines** copies the exact returned line content. The DTO has no per-line terminator field, so copied lines are joined with LF; BOM, tabs, Unicode, and long-line content otherwise remain intact.
+- Files are limited to 600,000 bytes. Empty, unavailable, oversized, unreadable, and stale files have explicit states.
+- Editing a local file after analysis produces a stale-source conflict instead of mixing new text with the old graph. Use **Reanalyze** to rebuild the revision.
+- Guided workflows and reading tours use this same panel. Grounded excerpts appear as previews while exact source loads; copy remains disabled until exact source arrives. AI narration is labeled separately from graph-checked files/ranges.
+
+**Details** retains path, LOC, language, functions, importers/importees, and the optional per-file AI explanation. Symbol and linked-file rows open the corresponding declaration/file and focus its building.
+
+## Compare modes
+
+The viewport tabs are:
+
+- **Static** — the analyzed source revision.
+- **Previous commit** — HEAD vs. HEAD~1.
+- **About to commit** — HEAD vs. the staged, unstaged, and untracked working directory.
+
+Compare keeps the same graph/layout and preserves selection, active workspace tab, tree state, source, and guided flow. Direct change counts and city decorations remain usable if the optional LLM summary fails.
+
+**Refresh compare** explicitly recomputes the current analysis/mode and invalidates only its previous change summary. Workdir mode also refetches on re-entry; immutable previous-commit data can remain cached by analysis identity. Non-git folders disable compare tabs with an explanation while static/source views remain available.
+
+## Repo Guidance
+
+Repo Guidance is optional and can use any configured provider model. It includes repository identity, features, workflows, a reading path, and data-flow narration. Guides and traces are cached independently per analysis revision and model.
+
+Workflow and reading-tour narration is **AI-generated explanation**, not a verified call-flow proof. File IDs and line ranges are checked against the parsed graph; exact source is read through the graph-approved source boundary. The shared player supports play/pause, previous/next, timeline jumps, speed, camera follow, and code visibility. **Open full file** moves from guided range view to the shared full-file viewer without stopping playback.
+
+## Large repositories
+
+Repositories above 1,500 source files or 400,000 lines automatically fall back to explicit **skim** mode. Buildings still represent LOC, but function extraction and import edges are omitted. The response and UI carry skim provenance and a warning. A valid full repository with no extracted functions is not mislabeled as skim.
 
 ## Prerequisites
 
 - **Node.js 24** (LTS)
-- **git** on PATH — needed for GitHub clones and both compare modes. The static view of a local folder works without it.
-- **pnpm 10** — npm works too, but pnpm is the tested package manager.
+- **git** on PATH for GitHub clones and compare modes
+- **pnpm 10** (tested package manager)
 
 ## Environment
 
-CityCode reads a single env var: `OPENAI_API_KEY`. Copy `.env.example` to `.env.local` and fill it in.
+Copy `.env.example` to `.env.local` and configure only the providers you want:
 
-**The key is optional.** Without it the city works fully: import, render, compare modes, snapshots. The only things that degrade are the LLM features (file explanations and change summaries), which show a readable "disabled" message instead of text. With a key set, explanations and summaries appear on first click and are cached from then on.
+- `OPENAI_API_KEY`
+- `ANTHROPIC_API_KEY`
+
+Both are optional. Without provider keys, import, city rendering, exact source, snapshots, and compare visuals continue to work. Explanations, change summaries, and Repo Guidance show readable provider errors instead of generated content.
 
 ## Getting started
 
@@ -33,64 +82,27 @@ pnpm install
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000), then paste either a local folder path (e.g. `E:/repos/my-project`) or a GitHub repo URL (`https://github.com/<owner>/<repo>`) into the import form and hit **Build city**.
-
-## Usage walkthrough
-
-**Mode tabs** — above the city, three tabs: *Static* (as the code sits now), *Previous commit* (HEAD vs. HEAD~1), and *About to commit* (HEAD vs. working directory). On a folder that is not a git repository, both compare tabs are disabled with the reason ("not a git repository — compare modes need git history"); the static view is unaffected.
-
-**Legend** — always visible. Color is reserved entirely for compare status and never encodes size or type:
-
-- amber — construction site · modified
-- lime — fresh construction · added
-- pale slab — foundation · untracked (about to commit)
-- grey — rubble · deleted
-- cyan line — moved · renamed
-- red — blast radius · importer touched
-
-**Inspect panel** — click any building to see its path, LOC, language, function list, importers and importees, plus the "What does this file do?" explanation (first click generates it, repeat clicks are served from cache with a `cached` badge).
-
-## Repo Guidance
-
-Click **Repo Guidance** (needs `OPENAI_API_KEY`). The guide has:
-
-- **What this repo is**, **Main features**, an **Ordered reading path** and a **Data flow** overview. Every file mentioned is a chip — click it to close the guide and fly the camera to that building.
-- **Guided demos** — concrete things you can do with the app (e.g. "import a GitHub repository"). Picking one traces it through the real source (one extra LLM call, the first time only), then plays it in the city: a data packet rides the streets between the buildings involved, each stop is numbered, the camera follows, and a docked player shows the narration, what data is handed on, and the **actual lines of code** that are active at that step. Controls: play/pause, previous/next, click the timeline to jump, speed, follow-camera and code toggles. Keyboard: `Space` play/pause, `←`/`→` step, `Esc` exit.
-- **Start the tour** on the reading path walks the same player through the recommended files in order.
-
-The model's output is never trusted blindly: every file, function and line range is checked against the parsed graph (invented files are dropped; line ranges snap to real function spans), and code excerpts come straight from your files. The guide and each traced demo are cached in memory and in the snapshot, so reopening costs nothing.
-
-## Snapshots
-
-Every successful analysis is auto-saved to `.citycode-cache/snapshots/` (gitignored), one JSON file per repo state. Reopening the same repo state loads instantly: no re-clone, no re-parse, no repeat LLM calls, and previously generated explanations persist. Corrupt or truncated snapshot files are treated as cache misses and silently regenerated. Snapshots older than 7 days are swept (best-effort).
-
-## Large repositories
-
-Repos above 1,500 source files or 400,000 lines of code fall back to a **summarized city**: buildings are sized by lines of code, but per-file functions and import roads are omitted. The UI shows a "summarized" badge and a warning explaining what was left out. This happens automatically, never as a failure, so a huge repo never freezes the browser tab.
-
-## Troubleshooting
-
-- **Missing or incorrect `OPENAI_API_KEY`** — explanations and summaries return a readable 503 message; the city itself keeps working. Check that the key is in `.env.local` and spelled correctly.
-- **Compare tabs disabled** — the analyzed folder is not a git repository (no HEAD sha). Static view still works.
-- **Bad GitHub URL rejected** — only `https://github.com/<owner>/<repo>` is accepted (with optional `.git`, trailing slash, `www.`). Everything else is rejected before any git call.
-- **Permission-denied or too-long paths** — unreadable folders report "permission denied", paths beyond the platform limit report "path is too long", nonexistent folders report "input folder does not exist". Each failure has a specific message, never a raw stack trace.
-- **git not on PATH** — GitHub import and both compare modes need the real `git` CLI. Install git and make sure it resolves in your shell.
+Open [http://localhost:3000](http://localhost:3000), choose **Local folder** or **GitHub URL**, and select **Build city**.
 
 ## Development
 
 ```bash
-pnpm test   # vitest — unit + acceptance tests
-pnpm lint   # eslint
-pnpm build  # production build (Turbopack, TypeScript check)
+pnpm test
+pnpm lint
+pnpm exec tsc --noEmit --incremental false
+pnpm build
 ```
 
 Project layout:
 
-- `lib/git/` — simple-git wrappers: local folder walk, GitHub URL validation, shallow clone, commit and workdir diffs
-- `lib/parser/` — web-tree-sitter parsing into the shared graph model (files, functions, import edges)
-- `lib/city/` — graph → deterministic city layout (squarified treemap)
-- `lib/diff/` — diff → change classification + blast radius
-- `lib/llm/` — OpenAI client, prompts, in-memory caches
-- `lib/guidance/` — Repo Guidance: guide data model, grounding of model output against the graph, demo timeline/playback store
-- `lib/snapshot/` — JSON snapshot persistence under `.citycode-cache/snapshots/`
-- `lib/progress.ts` — NDJSON stage-feedback contract for `/api/analyze`
+- `lib/analysis/` — checked DTOs, revision/change identities, records, and request sequencing
+- `lib/source/` — graph-approved source reading, bounded ranges, and literal search
+- `lib/git/` — local walking, GitHub clone/validation, commit and workdir diffs
+- `lib/parser/` — deterministic TypeScript/TSX/Python graph construction and explicit skim fallback
+- `lib/city/` — deterministic graph-to-city layout and shared visual palettes
+- `lib/diff/` — diff classification and blast-radius calculation
+- `lib/llm/` — provider clients, prompts, and revision-scoped caches
+- `lib/guidance/` — guide types, grounding, timeline, and playback state
+- `lib/snapshot/` — versioned JSON snapshot persistence
+- `components/workspace/` — workbench regions, source/details workspace, progress, and drawers
+- `components/ui/` — analysis/source hooks, viewer, controls, and guidance UI

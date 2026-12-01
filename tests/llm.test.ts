@@ -51,21 +51,19 @@ function fakeGraph(): CodeGraph {
 }
 
 describe("summary cache", () => {
-  const key = "local:E:/repos/demo";
-  const sha = "abc123";
+  const analysisId = "a".repeat(64);
+  const otherAnalysisId = "b".repeat(64);
   const file = "src/a.ts";
 
-  it("uniform state: unknown entries are misses, remembered entries hit, headSha participates", () => {
-    expect(isExplained(key, sha, file)).toBe(false);
-    rememberSummary(key, sha, file, "does things");
-    expect(isExplained(key, sha, file)).toBe(true);
-    expect(getCachedSummary(key, sha, file)).toBe("does things");
+  it("keys explanations by analysis revision and file", () => {
+    expect(isExplained(analysisId, file)).toBe(false);
+    rememberSummary(analysisId, file, "does things");
+    expect(isExplained(analysisId, file)).toBe(true);
+    expect(getCachedSummary(analysisId, file)).toBe("does things");
+    expect(isExplained(otherAnalysisId, file)).toBe(false);
 
-    // A new HEAD is a different explanation context
-    expect(isExplained(key, "def456", file)).toBe(false);
-    // And undefined headSha (non-git) is its own key
-    rememberSummary(key, undefined, file, "nogit version");
-    expect(getCachedSummary(key, undefined, file)).toBe("nogit version");
+    rememberSummary(otherAnalysisId, file, "new revision");
+    expect(getCachedSummary(otherAnalysisId, file)).toBe("new revision");
   });
 });
 
