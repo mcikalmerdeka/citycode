@@ -36,6 +36,12 @@ interface WorkbenchShellProps {
 
 type WorkbenchStyle = CSSProperties & Record<"--right-width", string>;
 
+/** Namespace sibling keys while preserving revision-owned remount semantics. */
+export function analysisRevisionKeys(analysisId: string | null): { workbenchKey: string; guidanceKey: string } {
+  const revision = analysisId ?? "empty";
+  return { workbenchKey: `workbench:${revision}`, guidanceKey: `guidance:${revision}` };
+}
+
 function clampRightWidth(width: number): number {
   return Math.min(560, Math.max(360, width));
 }

@@ -8,6 +8,7 @@ import path from "node:path";
 import { DEFAULT_LLM_MODEL, LLM_MODELS } from "../lib/llm/models";
 import { GuidanceNarration, ModelPicker } from "../components/ui/GuidanceSections";
 import { GuidanceModal } from "../components/ui/GuidanceModal";
+import { GuidedPlayerSection } from "../components/ui/DemoPlayer";
 
 /* Same verification strategy as ui-restyle.test.ts: the vitest suite runs in
  * a node environment with no @testing-library, so presentational pieces are
@@ -130,5 +131,17 @@ describe("guidance revision and source honesty", () => {
     expect(html).toContain("Graph-checked file/range");
     expect(html).toContain("src/a.ts");
     expect(html).toContain("L4–8");
+  });
+});
+
+describe("DemoPlayer dock layout", () => {
+  it("renders without the legacy floating translation that crops docked content", () => {
+    const html = renderToStaticMarkup(createElement(GuidedPlayerSection, null, "Docked guidance"));
+    const section = html.match(/<section aria-label="Guided demo player"[^>]*>/)?.[0];
+    expect(section).toBeDefined();
+    expect(html).toContain("Docked guidance");
+    expect(section).toContain("relative");
+    expect(section).not.toContain("absolute");
+    expect(section).not.toContain("-translate-x-1/2");
   });
 });

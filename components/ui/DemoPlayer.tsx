@@ -23,6 +23,15 @@ import { GuidanceNarration } from "./GuidanceSections";
 
 const ACCENT = "#5B5BD6";
 
+/** Dock-only player frame; legacy floating translations must not shift its content. */
+export function GuidedPlayerSection({ children }: { children: ReactNode }) {
+  return (
+    <section aria-label="Guided demo player" className="panel relative z-30 w-full overflow-hidden">
+      {children}
+    </section>
+  );
+}
+
 function Icon({ children }: { children: ReactNode }) {
   return (
     <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true">
@@ -168,10 +177,7 @@ export function DemoPlayer({
 
   return (
     <>
-      <section
-        aria-label="Guided demo player"
-        className="panel absolute bottom-4 left-1/2 z-30 w-[min(40rem,calc(100%-2rem))] -translate-x-1/2 overflow-hidden"
-      >
+      <GuidedPlayerSection>
         <header className="flex items-start gap-3 px-4 pt-3">
           <div className="min-w-0 flex-1">
             <p className="eyebrow">
@@ -310,7 +316,7 @@ export function DemoPlayer({
             </button>
           ) : null}
         </footer>
-      </section>
+      </GuidedPlayerSection>
     </>
   );
 }

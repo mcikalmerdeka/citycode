@@ -12,7 +12,7 @@ import {
   fetchSummary,
 } from "../components/ui/CompareBar";
 import { FileWorkspace } from "../components/workspace/FileWorkspace";
-import { WorkbenchShell } from "../components/workspace/WorkbenchShell";
+import { analysisRevisionKeys, WorkbenchShell } from "../components/workspace/WorkbenchShell";
 import { compareStatusColor } from "../components/ui/FileTree";
 import { StatsBar } from "../components/ui/StatsBar";
 import type { AnalysisSession } from "../components/ui/useAnalysisSession";
@@ -54,6 +54,18 @@ function renderWorkbench(session: AnalysisSession): string {
 }
 
 describe("WorkbenchShell", () => {
+  it("namespaces sibling revision keys and changes both when the analysis revision changes", () => {
+    const first = analysisRevisionKeys("a".repeat(64));
+    const second = analysisRevisionKeys("b".repeat(64));
+    expect(first).toEqual({
+      workbenchKey: `workbench:${"a".repeat(64)}`,
+      guidanceKey: `guidance:${"a".repeat(64)}`,
+    });
+    expect(first.workbenchKey).not.toBe(first.guidanceKey);
+    expect(second.workbenchKey).not.toBe(first.workbenchKey);
+    expect(second.guidanceKey).not.toBe(first.guidanceKey);
+  });
+
   it("renders one focused import location and explains the city metaphor when empty", () => {
     const html = renderWorkbench(makeSession(null));
 

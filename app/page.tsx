@@ -5,7 +5,7 @@ import { useCallback, useState } from "react";
 
 import { GuidanceModal } from "@/components/ui/GuidanceModal";
 import { useAnalysisSession } from "@/components/ui/useAnalysisSession";
-import { WorkbenchShell } from "@/components/workspace/WorkbenchShell";
+import { analysisRevisionKeys, WorkbenchShell } from "@/components/workspace/WorkbenchShell";
 import { useCityStore } from "@/lib/store";
 
 const CityScene = dynamic(
@@ -19,11 +19,12 @@ export default function Home() {
   const [guidanceOpen, setGuidanceOpen] = useState(false);
   const closeGuidance = useCallback(() => setGuidanceOpen(false), []);
   const { result } = session;
+  const revisionKeys = analysisRevisionKeys(result?.analysisId ?? null);
 
   return (
     <>
       <WorkbenchShell
-        key={result?.analysisId ?? "empty"}
+        key={revisionKeys.workbenchKey}
         session={session}
         city={result === null ? null : (
           <CityScene
@@ -36,7 +37,7 @@ export default function Home() {
       />
       {result !== null ? (
         <GuidanceModal
-          key={result.analysisId}
+          key={revisionKeys.guidanceKey}
           repoKey={result.repoKey}
           analysisId={result.analysisId}
           open={guidanceOpen}
